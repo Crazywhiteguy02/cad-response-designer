@@ -719,3 +719,7 @@ Validation: 115 regression and Operations tests pass using the supplied CAD data
 - Incident history and action feedback record additions, removals, restores and Event Type changes. Trace records retained-unit credits and failed groups. A no-new-unit result is explicit; some failed groups may be resolved by a fallback branch.
 - ALRMFD is not present as an Event Type or plan in the imported configuration. ARES and ACOM are used for regression tests of fire-alarm to FHOU reclassification. No synthetic Event Type mapping has been added.
 - Existing regional routing, configuration datasets, and initial dispatch regression behavior are preserved. 123 automated tests pass, including execution of the app's page logic with the Streamlit widget shim. Native Graphviz output was rendered for ALPHA, FHOU and the paramedic plan; live browser validation on Streamlit Cloud remains necessary.
+
+## v0.14.1.1 — Import hotfix
+
+The application now imports the three release-specific modules `cad_operations_v0141`, `cad_engine_v0141` and `cad_response_plans_v0141`. Their implementation matches v0.14.1; release-specific import paths prevent earlier copies of these modules from being accidentally loaded after a partial GitHub update or stale import. No data or recommendation behavior changes.

@@ -5,7 +5,7 @@ import pandas as pd
 
 from cad_requirements import REQUIREMENTS, Requirement, RequirementLine
 from cad_alpha_plan import ALPHA_STEPS, PlanStep
-from cad_response_plans import get_response_plan
+from cad_response_plans_v0141 import get_response_plan
 from cad_catalog import attributes_from_text, equipment_from_text
 
 

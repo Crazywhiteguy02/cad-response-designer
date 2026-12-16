@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import textwrap
 import pandas as pd
-from cad_response_plans import get_response_plan, alarm_levels_for_event
+from cad_response_plans_v0141 import get_response_plan, alarm_levels_for_event
 from cad_requirements import REQUIREMENTS
 
 BASE_DIR = Path(__file__).resolve().parent

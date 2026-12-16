@@ -1,3 +1,9 @@
+CADence v0.14.1.1 — Release-specific import hotfix
+
+Extract the ZIP and commit all files and folders to the repository root. Verify app.py, cad_operations_v0141.py, cad_engine_v0141.py and cad_response_plans_v0141.py are visible at the root of the deployed branch. These three uniquely named modules must be uploaded together with app.py. Older module names can remain for compatibility; the app does not use them. Reboot the app from Streamlit Manage app after the commit.
+
+No changes to CAD data, recommendation semantics or Operations workflow.
+
 CADence v0.14.1 — Operations incident lifecycle and compact workflows
 
 Extract the ZIP and commit ALL extracted files and folders to the root of your existing repository. app.py must be at repository root. Replace old files including cad_engine.py, cad_operations.py, cad_response_plans.py, engine.py, response_plans.py and app.py. Do not upload the ZIP itself. The root datasets take precedence over the nested data/ fallback copies. The dependency list is unchanged. Reboot the Streamlit app after committing if necessary.
