@@ -1,0 +1,83 @@
+plan_name,description
+FD-APP_1A,Add 1 Ambulance
+FD-APP_1AB,Add 1 Ambulance Bus
+FD-APP_1AFR,Add 1 AFR
+FD-APP_1ALS_PROVIDER,Add 1 Paramedic
+FD-APP_1ATV,Add 1 ATV or UTV
+FD-APP_1BC,Add 1 BC
+FD-APP_1BC-CITY,Add 1 City BC
+FD-APP_1BC-COUNTY,Add 1 County BC
+FD-APP_1BMT,Add 1 BMT
+FD-APP_1BR,Add 1 Brush
+FD-APP_1BTI,Add 1 Inflatable Boat
+FD-APP_1BU,Add 1 Bariatric Unit
+FD-APP_1BUS,Add 1 Bus
+FD-APP_1CAN,Add 1 Canteen
+FD-APP_1CSU,Add 1 Communications Support Unit
+FD-APP_1E,Add 1 Engine
+FD-APP_1EMS_OR_ALS_SPECIALIST,Add 1 Chase Car
+FD-APP_1F,Add 1 Foam Unit
+FD-APP_1FB,Add 1 Fire Boat
+FD-APP_1FE,Add 1 Foam Engine
+FD-APP_1FSU,Add 1 Foam Support Unit
+FD-APP_1HAZMAT RESOURCE,Add 1 Hazmat Unit and 1 Hazmat Support Unit
+FD-APP_1HM,Add 1 Hazmat Unit
+FD-APP_1HMS,Add 1 Hazmat Support Unit
+FD-APP_1IV,Add 1 Fire Investigator
+FD-APP_1K,Add 1 Tanker
+FD-APP_1LA,Add 1 Light and Air Unit
+FD-APP_1M,Add 1 Medic Unit
+FD-APP_1M/A,Add 1 Medic or Ambulance
+FD-APP_1MCP,Add 1 Mobile Command Post
+FD-APP_1MCU,Add 1 Mass Casualty Unit
+FD-APP_1PLOW,Add 1 Plow
+FD-APP_1R,Add 1 Rescue
+FD-APP_1REHAB,Add 1 Rehab Unit
+FD-APP_1RH,Add 1 Rescue -Hazmat
+FD-APP_1RT,Add 1 Rescue - TROT
+FD-APP_1SAF,Add 1 Safety Officer
+FD-APP_1SHRU,Add 1 Special Hazards Response Unit
+FD-APP_1SPECIAL SERVICE,Add 1 Special Service
+FD-APP_1SUPPRESSION,Add 1 Suppression Unit
+FD-APP_1SW,Add 1 Swift Water
+FD-APP_1TR,Add 1 Technical Rescue
+FD-APP_1TRS,Add 1 Technical Rescue Support Unit
+FD-APP_1TRUCK-T,Add 1 Truck
+FD-APP_1TRUCK-T_or_TL_or_TT,Add 1 Truck or Tower or Tiller
+FD-APP_1TRUCK-TL,Add 1 Tower
+FD-APP_1TRUCK-TT,Add 1 Tiller
+FD-APP_1UT,Add 1 Utility
+FD-APP_1UTV,Add 1 UTV
+FD-EQUIP_14X4,Add 1 4x4 vehicle
+FD-EQUIP_1AFFF (AQUEOUS FILM-FORMING FOAM),Add 1 AFFF - Aqueous Film-Forming Foam Unit
+FD-EQUIP_1AR_FOAM (ALCOHOL-RESISTANT AFFF),Add 1 AFFF - Alcohol Resistant
+FD-EQUIP_1ARFF (AIRCRAFT RESCUE FIREFIGHTING-FOAM),Add 1 Aircraft Rescue Firefighting Foam Unit
+FD-EQUIP_1BLOOD,Add 1 Blood Unit
+FD-EQUIP_1CHAINSAW,Add 1 Chainsaw
+FD-EQUIP_1RSI,Add 1 Rapid Sequence Intubation
+FD-EQUIP_1USARK9,Add 1 USAR K9
+FD-EQUIP_1VENT,Add 1 Vent
+FD-STRIKETEAM_AMBULANCES,Add an Ambulance Strike Team
+FD-STRIKETEAM_ENGINES,Add an Engine Strike Team
+FD-STRIKETEAM_MEDICS,Add a Medic Unit Strike Team
+FD-STRIKETEAM_RESCUES,Add a Rescue Strike Team
+FD-STRIKETEAM_TANKERS,Add a Tanker Strike Team
+FD-STRIKETEAM_TRANSPORT_UNITS,Add a Transport Unit Strike Team
+FD-STRIKETEAM_TRUCKS,Add a Truck/Tower/Tiller Strike Team
+FD-TASKFORCE_BRUSH FIRE,Add a Brush Fire Taskforce
+FD-TASKFORCE_EMS,Add an EMS Taskforce
+FD-TASKFORCE_FOAM,Add a Foam Taskforce
+FD-TASKFORCE_HAZMAT,Add a Hazmat Taskforce
+FD-TASKFORCE_HAZMAT INVESTIGATION,Add a Hazmat Investigation
+FD-TASKFORCE_HOSPITAL_REPSONSE,Add a Hospital Response
+FD-TASKFORCE_LZ,Add a Landing Zone Response
+FD-TASKFORCE_MCI-ALARM,Add an MCI Alarm
+FD-TASKFORCE_MCI_ADD_ALARM,Add an MCI Additional Alarm
+FD-TASKFORCE_OOJ-HAZMAT,Add an Out Of Jurisdiction Hazmat Response
+FD-TASKFORCE_OOJ-TROT,Add an Out Of Jurisdiction TROT Response
+FD-TASKFORCE_RIT,Add a RIT Taskforce
+FD-TASKFORCE_SWIFT WATER,Add 1 Swift Water Taskforce
+FD-TASKFORCE_TANKER,Add a Tanker Taskforce
+FD-TASKFORCE_TROT,Add a TROT Taskforce
+FD-TASKFORCE_TROT INVESTIGATION,Add a TROT Investigation
+FD-TASKFORCE_WILDERNESS,Add a Wilderness Taskforce

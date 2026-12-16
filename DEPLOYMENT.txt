@@ -1,5 +1,9 @@
-CADence v0.13.0 — Workspace separation
+CADence v0.14.0 — Operations scenario refinement
 
-Extract the ZIP and commit all extracted files and folders to the root of the existing repository. app.py must be at repository root. Replace old files, including root-level data files; the preserved data/ fallback remains available. Do not upload the ZIP itself.
+Extract the ZIP and commit all extracted files and folders to the root of the existing repository. app.py must be at repository root. Replace older files, including requirements.txt, cad_operations.py and operations_supplemental_plans.csv. The root-level datasets take precedence over data/ fallback copies. Do not upload the ZIP itself.
 
-Default workspace: Operations. Use the sidebar Workspace selector to open Admin Studio. Both workspaces remain accessible without separate role authentication. Use restricted/private deployment for real CAD configuration.
+The new Graphviz dependency is listed in requirements.txt. Streamlit Cloud will install it during redeployment. If the old app is still cached, reboot the app after the GitHub commit.
+
+Smoke test: Operations > Run Scenario > ALPHA > Manual Time > Show associated response plan > Run Initial Dispatch. Then test supplemental response Add 1 Engine with an available unassigned engine. To test alarms, use FHOU with appropriate units, run the initial dispatch, select a higher alarm and add it. Confirm the existing units remain and the alarm level advances. Admin Studio retains the existing configuration views.
+
+The workspace selector is not authentication. Restrict access to actual CAD configuration; use as a simulation tool, not live dispatch.

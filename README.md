@@ -693,3 +693,16 @@ Admin Studio retains the configuration dashboard and existing libraries, with de
 The workspace selector is not an authorization boundary. Both workspaces are available to anyone who can open the app. Restrict deployment access and do not expose real CAD exports to unauthorized users. There is no connection to live CAD. Initial scenario units and staffing/equipment values are test defaults, not a live lineup.
 
 The packaged CAD engine, data files and routing logic are unchanged from v0.12.0.2. Tests include executing each workspace page with real imported data through a widget shim and launching an imported ALPHA scenario. A live Streamlit/browser smoke test was not possible in the build environment.
+
+## v0.14.0 — Operations scenario refinement
+
+This release changes the field-facing workspace while preserving the imported CAD configuration, road-network timing calculations and deterministic recommendation engine.
+
+- Operational condition controls display both the number and description (for example, Condition 1 - Normal Operations).
+- The incident field and simplified unit editor use Area (First Due) instead of Beat. The editor does not expose static attributes, vehicle ID, station as a separate field, or typical ALS equipment. Hidden configuration is retained for recommendation and routing. Existing beat/station differences are preserved when the area is unchanged. An edited area uses a matching or unambiguous station origin; unresolved areas are flagged instead of guessed.
+- Event Type Lookup, Show associated response plan, and the Operations Technical Details Plan Flow render the imported CAD graph as readable workflows, including requirement alternatives, timing limits, Yes/No branches and nested plans. The workflow illustrates configured logic, not a guaranteed assignment; the engine's existing limitations still apply.
+- Operations supplemental responses (Ad Hoc) use the curated descriptions supplied in Adhoc Response Plan Descriptions.xlsx. Display-only spelling corrections were made. Of 82 supplied entries, 81 are eligible under the imported Ad Hoc flag; FD-APP_1BU exists but is not marked Ad Hoc and is excluded. Admin Studio retains the full raw Ad Hoc list. Plan identifiers remain unchanged internally.
+- After initial dispatch, event-specific alarm options are displayed before the recommendation cards. Selecting a higher target alarm applies all intervening configured alarm plans in order, on a copy of the incident state. A missing plan or failed simulation prevents that escalation from being committed. Repeat references to 4TH_ALARM_PLUS execute once for each configured level. Missing FBULK alarm-plan references remain explicitly blocked.
+- No authentication or role-based access control is introduced. Operations and Admin Studio are UI workspaces, not a security boundary.
+
+Validation: 115 regression and Operations tests pass using the supplied CAD data; actual Streamlit browser deployment still requires a smoke test. Graphviz is included in requirements for workflow display.

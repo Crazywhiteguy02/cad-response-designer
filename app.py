@@ -8,6 +8,11 @@ import pydeck as pdk
 import streamlit as st
 
 from cad_catalog import load_catalog
+from cad_operations import (
+    AREA_LABEL, condition_label, load_supplemental_descriptions, supplemental_options,
+    alarm_label, alarm_chain, area_station_lookup, field_unit_frame, merge_field_unit_edits,
+    nested_plan_names, workflow_dot,
+)
 from cad_attributes import load_attribute_dictionary
 from cad_requirements import REQUIREMENTS, load_requirement_source
 from cad_response_plans import (
@@ -47,7 +52,7 @@ from cad_routing import (
 )
 
 st.set_page_config(
-    page_title="CADence v0.13.0",
+    page_title="CADence v0.14.0",
     page_icon="C",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -1038,6 +1043,9 @@ response_plan_items = load_response_plan_items()
 response_plan_meta = load_response_plan_meta()
 alarm_levels = load_alarm_levels()
 requirement_source, requirement_resources = load_requirement_source()
+ops_supplemental_descriptions = load_supplemental_descriptions()
+ops_supplemental_options = supplemental_options(response_plan_meta, ops_supplemental_descriptions)
+ops_area_station_lookup = area_station_lookup(catalog, stations)
 
 BEAT_OPTIONS = sorted(
     {str(x).strip() for x in catalog["beat"].tolist() if str(x).strip()}
@@ -1124,7 +1132,7 @@ with st.sidebar:
     )
     st.caption("Simulation only · Imported baseline is read-only")
     st.markdown(
-        '<div style="margin-top:1rem;color:rgba(255,255,255,.38);font-size:.68rem;">CADence v0.13.0</div>',
+        '<div style="margin-top:1rem;color:rgba(255,255,255,.38);font-size:.68rem;">CADence v0.14.0</div>',
         unsafe_allow_html=True,
     )
 
@@ -1732,6 +1740,9 @@ def _render_dispatch_cards(result_rows: list[dict]):
         if row.get("Source"):
             source_label = str(row.get("Source", ""))
             plan_label = str(row.get("Plan", ""))
+            if is_operations and source_label == "Ad Hoc":
+                source_label = ops_supplemental_descriptions.get(plan_label, "Supplemental response")
+                plan_label = ""
             meta_parts.append(html.escape(f"{source_label}: {plan_label}" if plan_label else source_label))
         if row.get("Estimated Travel Time"):
             meta_parts.append(html.escape(str(row["Estimated Travel Time"])))
@@ -1995,34 +2006,22 @@ def _open_event_scenario(event: str, condition_name: str):
     _navigate_to("Scenarios")
 
 
-def _show_operational_plan(plan_name: str):
+def _show_operational_plan(plan_name: str, view_key: str = "overview"):
     if not plan_name:
         st.info("No response plan is configured for this operational condition.")
         return
     if plan_name not in set(response_plan_meta["resp_plan_name"]):
         st.warning("The associated response plan is missing from the imported library.")
         return
-    plan = get_response_plan(plan_name, response_plan_items, response_plan_meta)
-    rows = []
-    for item in sorted(plan.items.values(), key=lambda item: item.item_id):
-        alternatives = []
-        for a in item.alternatives:
-            label = f"{a.quantity} × {a.requirement}"
-            if a.max_route is not None and a.max_route > 0:
-                label += f" (max {a.max_route:g} min)"
-            alternatives.append(label)
-        content = " OR ".join(alternatives)
-        if item.item_type == 2:
-            content = f"Check: {content}" if content else "Evaluate condition"
-        elif item.item_type == 3:
-            content = item.plan_ref
-        elif item.item_type == 0:
-            content = "Continue / no action"
-        rows.append({"Step": item.item_id, "Action": item.item_type_name,
-                     "Requirement / Plan": content, "Yes / Success": str(item.success_item_id or "End"),
-                     "No / Failure": str(item.failure_item_id or "End")})
-    st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
-    st.caption("Configured decision paths, not a predicted apparatus assignment. Actual recommendations depend on available units and their capabilities.")
+    st.caption("Blue boxes request resources; gold diamonds check resources already on the incident. Follow Yes/No or Satisfied/Not satisfied arrows. OR means alternatives, not additional units.")
+    st.graphviz_chart(workflow_dot(get_response_plan(plan_name, response_plan_items, response_plan_meta)), use_container_width=True)
+    nested = nested_plan_names(plan_name, response_plan_items, response_plan_meta)
+    if nested:
+        with st.expander("Related response plans", expanded=False):
+            selected = st.selectbox("View related workflow", nested, key=_scenario_key(f"nested_flow_{view_key}_{plan_name}"))
+            if selected:
+                st.graphviz_chart(workflow_dot(get_response_plan(selected, response_plan_items, response_plan_meta)), use_container_width=True)
+    st.caption("Configured decision paths, not a guaranteed apparatus assignment. Actual recommendations depend on resource availability, equipment, personnel skills, location and timing. This simulation does not reproduce every CAD/GIS condition.")
 
 
 if page == "Dashboard" and is_operations:
@@ -2076,7 +2075,7 @@ if page == "Event Type Lookup" and is_operations:
             st.session_state["ops_lookup_event_v013"] = next(iter(descriptions))
         selected_event = st.selectbox("Event Type", list(descriptions), index=None, format_func=lambda value: f"{value} — {descriptions[value]}", key="ops_lookup_event_v013")
         conditions = {row["operational_condition"]: row["condition_name"] for row in operational_conditions(event_plan_map)}
-        selected_condition = st.selectbox("Operational Condition", list(conditions), format_func=lambda value: conditions[value], key="ops_lookup_condition_v013")
+        selected_condition = st.selectbox("Operational Condition", list(conditions), format_func=lambda value: condition_label(value, conditions[value]), key="ops_lookup_condition_v013")
         mapping = resolve_response_plan(selected_event, selected_condition, event_plan_map)
         selected_plan_name = mapping["response_plan_id"]
         st.markdown(f"**Associated response plan:** {selected_plan_name or 'Not configured'}")
@@ -2088,7 +2087,9 @@ if page == "Event Type Lookup" and is_operations:
             _show_operational_plan(selected_plan_name)
         with st.expander("All operational condition mappings"):
             view = event_plan_map[event_plan_map["event_type"] == selected_event]
-            st.dataframe(view[["condition_name", "response_plan_id"]].rename(columns={"condition_name": "Condition", "response_plan_id": "Response Plan"}), hide_index=True, use_container_width=True)
+            view = view.copy()
+            view["Condition"] = [condition_label(r["operational_condition"], r["condition_name"]) for _, r in view.iterrows()]
+            st.dataframe(view[["Condition", "response_plan_id"]].rename(columns={"response_plan_id": "Response Plan"}), hide_index=True, use_container_width=True)
         with st.expander("Additional alarms"):
             view = alarm_levels[alarm_levels["event_type"] == selected_event].sort_values("alarm_level")
             if view.empty:
@@ -2462,7 +2463,7 @@ if page == "Scenarios":
         _section_header("Dispatch setup", "Operational context")
 
         condition_label_by_id = {
-            cid: condition_names[cid] for cid in condition_ids
+            cid: condition_label(cid, condition_names[cid]) if is_operations else condition_names[cid] for cid in condition_ids
         }
         condition_id_by_label = {
             label: cid for cid, label in condition_label_by_id.items()
@@ -2472,8 +2473,10 @@ if page == "Scenarios":
         pending = st.session_state.pop(_scenario_key("pending_event"), None)
         condition_key = _scenario_key("operational_condition_v070")
         event_key = _scenario_key("event_type_v070")
-        if pending and pending[1] in condition_labels:
-            st.session_state[condition_key] = pending[1]
+        if pending:
+            pending_id = next((cid for cid in condition_ids if pending[1] in (condition_names[cid], condition_label(cid, condition_names[cid]))), None)
+            if pending_id:
+                st.session_state[condition_key] = condition_label_by_id[pending_id]
         if st.session_state.get(condition_key) not in condition_labels:
             st.session_state[condition_key] = condition_labels[0]
         condition_choice = st.segmented_control(
@@ -2518,8 +2521,14 @@ if page == "Scenarios":
             unsafe_allow_html=True,
         )
 
-        if is_operations and st.checkbox("Show associated response plan", key=_scenario_key("show_plan_v013")):
-            _show_operational_plan(response_plan_id)
+        if is_operations:
+            if st.checkbox("Show associated response plan", key=_scenario_key("show_plan_v013")):
+                _show_operational_plan(response_plan_id, "initial")
+            available_alarm_levels = sorted(set(alarm_levels.loc[alarm_levels["event_type"] == event_type, "alarm_level"]) - {1})
+            if available_alarm_levels:
+                st.caption("Additional alarms configured: " + ", ".join(alarm_label(n) for n in available_alarm_levels) + ". Run Initial Dispatch to add alarms to the incident.")
+            else:
+                st.caption("No additional alarm levels are configured for this Event Type. Supplemental responses can be added after initial dispatch.")
 
     st.write("")
 
@@ -2598,10 +2607,10 @@ if page == "Scenarios":
             st.caption("Manual Time uses the Test Time value in Unit Configuration.")
 
         incident_beat = st.text_input(
-            "Incident Beat (optional)",
+            "Area (First Due)" if is_operations else "Incident Beat (optional)",
             value="",
             placeholder="Example: 421",
-            help="Required only when the imported CAD requirement uses Primary Beat. CADence does not infer CAD beats from the street address.",
+            help=("Optional unless a response requires a specific first-due area. Enter the CAD area for the incident; it is not inferred from the street address." if is_operations else "Required only when the imported CAD requirement uses Primary Beat. CADence does not infer CAD beats from the street address."),
             key=_scenario_key("incident_beat_v010"),
         ).strip()
 
@@ -2670,57 +2679,78 @@ if page == "Scenarios":
 
         if not scenario_df.empty:
             with st.expander("Unit Configuration", expanded=False):
-                edited = st.data_editor(
-                    scenario_df,
-                    hide_index=True,
-                    use_container_width=True,
-                    disabled=["Unit ID", "Unit Type", "Vehicle ID", "Typical ALS Equipment"] + (["Attributes"] if is_operations else []),
-                    column_config={
-                        "Beat": st.column_config.SelectboxColumn(
-                            "Beat",
-                            options=BEAT_OPTIONS,
-                        ),
-                        "Station": st.column_config.SelectboxColumn(
-                            "Station",
-                            options=STATION_OPTIONS,
-                        ),
-                        "Attributes": st.column_config.MultiselectColumn(
-                            "Attributes",
-                            options=ATTRIBUTE_OPTIONS,
-                            accept_new_options=True,
-                            width="large",
-                        ),
-                        "Equipment": st.column_config.MultiselectColumn(
-                            "Equipment",
-                            options=EQUIPMENT_OPTIONS,
-                            accept_new_options=True,
-                            width="large",
-                        ),
-                        "Vehicle ID": st.column_config.TextColumn(
-                            "Vehicle ID",
-                            help="Current CAD2CAD vehicle relationship from the supplied DEH lineup when available.",
-                        ),
-                        "Vehicle Delay (sec)": st.column_config.NumberColumn(
-                            "Vehicle Delay (sec)",
-                            min_value=0,
-                            step=15,
-                            help="Vehicle-definition delay. Editable because vehicle assignments can change at sign-on.",
-                        ),
-                        "M Skills": st.column_config.SelectboxColumn(
-                            "M Skills",
-                            options=[0, 1, 2, 3, 4],
-                        ),
-                        "Test Time (min)": st.column_config.NumberColumn(
-                            "Test Time (min)",
-                            min_value=0.0,
-                            step=0.1,
-                        ),
-                        "Typical ALS Equipment": st.column_config.TextColumn(
-                            "Typical ALS Equipment",
-                        ),
-                    },
-                    key=_scenario_key("scenario_editor_v070"),
-                )
+                if is_operations:
+                    field_frame = field_unit_frame(scenario_df)
+                    field_edits = st.data_editor(
+                        field_frame,
+                        hide_index=True,
+                        use_container_width=True,
+                        disabled=["Unit ID", "Unit Type"],
+                        column_config={
+                            AREA_LABEL: st.column_config.SelectboxColumn(AREA_LABEL, options=sorted(set(BEAT_OPTIONS) | set(ops_area_station_lookup)), help="Changing the first-due area moves the test routing origin when an unambiguous station is available."),
+                            "Equipment": st.column_config.MultiselectColumn("Equipment", options=EQUIPMENT_OPTIONS, accept_new_options=True, width="large"),
+                            "M Skills": st.column_config.SelectboxColumn("Paramedics", options=[0, 1, 2, 3, 4]),
+                            "Vehicle Delay (sec)": st.column_config.NumberColumn("Vehicle Delay (sec)", min_value=0, step=15),
+                            "Test Time (min)": st.column_config.NumberColumn("Test Time (min)", min_value=0.0, step=0.1),
+                        },
+                        key=_scenario_key("field_unit_editor_v014"),
+                    )
+                    edited, unresolved_areas = merge_field_unit_edits(scenario_df, field_edits, ops_area_station_lookup)
+                    unresolved_areas = edited.loc[edited["Station"].astype(str).str.strip().eq(""), "Unit ID"].tolist()
+                    if unresolved_areas:
+                        st.warning("No matching routing origin for: " + ", ".join(unresolved_areas) + ". Choose a routable area or use Manual Time.")
+                else:
+                    edited = st.data_editor(
+                        scenario_df,
+                        hide_index=True,
+                        use_container_width=True,
+                        disabled=["Unit ID", "Unit Type", "Vehicle ID", "Typical ALS Equipment"] + (["Attributes"] if is_operations else []),
+                        column_config={
+                            "Beat": st.column_config.SelectboxColumn(
+                                "Beat",
+                                options=BEAT_OPTIONS,
+                            ),
+                            "Station": st.column_config.SelectboxColumn(
+                                "Station",
+                                options=STATION_OPTIONS,
+                            ),
+                            "Attributes": st.column_config.MultiselectColumn(
+                                "Attributes",
+                                options=ATTRIBUTE_OPTIONS,
+                                accept_new_options=True,
+                                width="large",
+                            ),
+                            "Equipment": st.column_config.MultiselectColumn(
+                                "Equipment",
+                                options=EQUIPMENT_OPTIONS,
+                                accept_new_options=True,
+                                width="large",
+                            ),
+                            "Vehicle ID": st.column_config.TextColumn(
+                                "Vehicle ID",
+                                help="Current CAD2CAD vehicle relationship from the supplied DEH lineup when available.",
+                            ),
+                            "Vehicle Delay (sec)": st.column_config.NumberColumn(
+                                "Vehicle Delay (sec)",
+                                min_value=0,
+                                step=15,
+                                help="Vehicle-definition delay. Editable because vehicle assignments can change at sign-on.",
+                            ),
+                            "M Skills": st.column_config.SelectboxColumn(
+                                "M Skills",
+                                options=[0, 1, 2, 3, 4],
+                            ),
+                            "Test Time (min)": st.column_config.NumberColumn(
+                                "Test Time (min)",
+                                min_value=0.0,
+                                step=0.1,
+                            ),
+                            "Typical ALS Equipment": st.column_config.TextColumn(
+                                "Typical ALS Equipment",
+                            ),
+                        },
+                        key=_scenario_key("scenario_editor_v070"),
+                    )
 
             for _, row in edited.iterrows():
                 equipment = row.get("Equipment", [])
@@ -2882,12 +2912,149 @@ if page == "Scenarios":
         ordered_assignments = assignments_in_dispatch_order(state)
         result_rows = _result_table(state, routed_frame)
 
+        def _render_incident_actions():
+            with st.container(border=True):
+                _section_header(
+                    "Post-dispatch actions",
+                    "Escalate or supplement the incident",
+                    "Additional alarms and supplemental responses build on the units already on the incident." if is_operations else "Additional alarms and Ad Hoc plans evaluate against resources already on the incident.",
+                )
+
+                if is_operations:
+                    st.caption(f"Active incident: {incident['event_type']} — {incident['event_description']} · {condition_label(incident['condition_id'], incident['condition_name'])}")
+                next_alarm = next_alarm_for_event(
+                    incident["event_type"],
+                    int(incident["current_alarm_level"]),
+                    alarm_levels,
+                )
+                action_left, action_right = st.columns(2)
+
+                with action_left:
+                    if is_operations:
+                        st.subheader("Additional alarms")
+                        current_level = int(incident["current_alarm_level"])
+                        st.caption(f"Current level: {alarm_label(current_level)}")
+                        configured = sorted(set(alarm_levels.loc[(alarm_levels["event_type"] == incident["event_type"]) & (alarm_levels["alarm_level"] > current_level), "alarm_level"]))
+                        if not configured:
+                            st.caption("No higher alarm is configured for this incident.")
+                        else:
+                            target_level = st.selectbox(
+                                "Escalate to", configured, format_func=alarm_label,
+                                key=_scenario_key(f"alarm_target_v014_{incident['event_type']}_{current_level}"),
+                            )
+                            chain = []
+                            if target_level is not None:
+                                try:
+                                    chain = alarm_chain(incident["event_type"], current_level, target_level, alarm_levels, set(response_plan_meta["resp_plan_name"]))
+                                except ValueError as exc:
+                                    st.warning(str(exc))
+                            if chain:
+                                st.caption("Adds " + ", then ".join(alarm_label(r["alarm_level"]) for r in chain) + ". Existing recommendations are retained.")
+                                with st.expander("Preview additional alarm workflow", expanded=False):
+                                    # Repeated alarm levels can reference the same plan but execute separately.
+                                    selected_preview = st.selectbox("Preview alarm level", [int(r["alarm_level"]) for r in chain], format_func=alarm_label, key=_scenario_key(f"alarm_preview_v014_{incident['event_type']}_{current_level}_{target_level}"))
+                                    if selected_preview is not None:
+                                        preview_plan = next(r["response_plan"] for r in chain if int(r["alarm_level"]) == selected_preview)
+                                        _show_operational_plan(preview_plan, "alarm_preview")
+                            if st.button(f"Add {alarm_label(target_level)}" if target_level is not None else "Add Alarm", type="primary", use_container_width=True, disabled=not chain, key=_scenario_key(f"add_alarm_target_v014_{incident['event_type']}_{current_level}")):
+                                working_state = copy.deepcopy(state)
+                                try:
+                                    for alarm in chain:
+                                        working_state = simulate_response_plan(str(alarm["response_plan"]), units, state=working_state, source_kind=f"Alarm {alarm['alarm_level']}", incident_beat=str(incident.get("incident_beat", "")))
+                                    incident["state"] = working_state
+                                    incident["current_alarm_level"] = int(target_level)
+                                    st.session_state[incident_key] = incident
+                                    st.rerun()
+                                except UnsupportedConfigurationError as exc:
+                                    st.error(f"Alarm plan cannot yet be fully simulated: {exc}")
+                                except Exception as exc:
+                                    st.error(f"Unable to apply alarm plan: {exc}")
+                    else:
+                        if next_alarm is None:
+                            st.caption("No higher alarm level is configured for this Event Type in the imported alarm table.")
+                        else:
+                            level = int(next_alarm["alarm_level"])
+                            next_alarm_plan = str(next_alarm["response_plan"])
+                            alarm_plan_available = next_alarm_plan in set(response_plan_meta["resp_plan_name"].astype(str))
+                            st.write(f"**Next Alarm:** Level {level} → `{next_alarm_plan}`")
+                            if not alarm_plan_available:
+                                st.warning(
+                                    "This CAD alarm-level record references a response plan that is not present in the supplied Response_Plans export. The mapping is preserved, but CADence will not invent the missing plan."
+                                )
+                            if st.button(
+                                f"Add Alarm Level {level}",
+                                use_container_width=True,
+                                disabled=not alarm_plan_available,
+                                key=_scenario_key(f"add_alarm_v010_{incident['event_type']}_{level}"),
+                            ):
+                                working_state = copy.deepcopy(state)
+                                try:
+                                    new_state = simulate_response_plan(
+                                        next_alarm_plan,
+                                        units,
+                                        state=working_state,
+                                        source_kind=f"Alarm {level}",
+                                        incident_beat=str(incident.get("incident_beat", "")),
+                                    )
+                                    incident["state"] = new_state
+                                    incident["current_alarm_level"] = level
+                                    st.session_state[incident_key] = incident
+                                    st.rerun()
+                                except UnsupportedConfigurationError as exc:
+                                    st.error(f"Alarm plan cannot yet be fully simulated: {exc}")
+                                except Exception as exc:
+                                    st.error(f"Unable to apply alarm plan: {exc}")
+                with action_right:
+                    ad_hoc_options = ops_supplemental_options if is_operations else ad_hoc_plan_names(response_plan_meta)
+                    if is_operations:
+                        st.subheader("Supplemental responses (Ad Hoc)")
+                        st.caption("Add additional units, equipment, taskforce, or strike team.")
+                    selected_ad_hoc = st.selectbox(
+                        "Additional units, equipment, taskforce, or strike team" if is_operations else "Ad Hoc Response Plan",
+                        options=ad_hoc_options,
+                        index=None,
+                        format_func=(lambda plan: ops_supplemental_descriptions[plan]) if is_operations else str,
+                        placeholder="Select a supplemental response" if is_operations else "Select an Ad Hoc plan",
+                        key=_scenario_key("supplemental_plan_v014" if is_operations else "ad_hoc_plan_v010"),
+                    )
+                    if is_operations and selected_ad_hoc:
+                        with st.expander("Preview supplemental response", expanded=False):
+                            _show_operational_plan(selected_ad_hoc, "supplemental_preview")
+                    if st.button(
+                        "Add Supplemental Response" if is_operations else "Apply Ad Hoc Plan",
+                        use_container_width=True,
+                        disabled=not selected_ad_hoc,
+                        key=_scenario_key("apply_ad_hoc_v010"),
+                    ):
+                        working_state = copy.deepcopy(state)
+                        try:
+                            new_state = simulate_response_plan(
+                                str(selected_ad_hoc),
+                                units,
+                                state=working_state,
+                                source_kind="Ad Hoc",
+                                incident_beat=str(incident.get("incident_beat", "")),
+                            )
+                            incident["state"] = new_state
+                            st.session_state[incident_key] = incident
+                            st.rerun()
+                        except UnsupportedConfigurationError as exc:
+                            st.error(f"Supplemental response cannot yet be fully simulated: {exc}" if is_operations else f"Ad Hoc plan cannot yet be fully simulated: {exc}")
+                        except Exception as exc:
+                            st.error(f"Unable to add supplemental response: {exc}" if is_operations else f"Unable to apply Ad Hoc plan: {exc}")
+
+                if st.button("Reset Active Incident", use_container_width=True, key=_scenario_key("reset_incident_v010")):
+                    del st.session_state[incident_key]
+                    st.rerun()
+        if is_operations:
+            _render_incident_actions()
+
         st.write("")
         with st.container(border=True):
             _section_header(
                 "Active incident",
                 "Dispatch recommendation",
-                "Initial response plus any additional alarm or Ad Hoc plans applied to the same incident state.",
+                "Initial response plus additional alarms and supplemental responses." if is_operations else "Initial response plus any additional alarm or Ad Hoc plans applied to the same incident state.",
             )
             st.markdown(
                 f"""
@@ -2895,7 +3062,7 @@ if page == "Scenarios":
                   <span class="summary-pill success">Incident active</span>
                   <span class="summary-pill">Event <strong>{html.escape(str(incident['event_type']))}</strong></span>
                   <span class="summary-pill">Initial Plan <strong>{html.escape(str(incident['initial_response_plan']))}</strong></span>
-                  <span class="summary-pill">Condition <strong>{html.escape(str(incident['condition_id']))}</strong></span>
+                  <span class="summary-pill"><strong>{html.escape(condition_label(incident['condition_id'], incident['condition_name']) if is_operations else 'Condition ' + str(incident['condition_id']))}</strong></span>
                   <span class="summary-pill">Alarm Level <strong>{int(incident['current_alarm_level'])}</strong></span>
                   <span class="summary-pill">Units <strong>{len(ordered_assignments)}</strong></span>
                 </div>
@@ -2907,7 +3074,7 @@ if page == "Scenarios":
                 _render_dispatch_cards(result_rows)
                 with st.expander("Table View", expanded=False):
                     st.dataframe(
-                        pd.DataFrame(result_rows),
+                        pd.DataFrame(result_rows).assign(Plan=lambda frame: frame["Plan"].map(lambda plan: ops_supplemental_descriptions.get(plan, plan))) if is_operations else pd.DataFrame(result_rows),
                         hide_index=True,
                         use_container_width=True,
                         column_config={
@@ -2918,91 +3085,8 @@ if page == "Scenarios":
             else:
                 st.info("No resources were recommended from the current incident state.")
 
-        with st.container(border=True):
-            _section_header(
-                "Post-dispatch actions",
-                "Escalate or supplement the incident",
-                "Additional alarms and Ad Hoc plans evaluate against resources already on the incident.",
-            )
-
-            next_alarm = next_alarm_for_event(
-                incident["event_type"],
-                int(incident["current_alarm_level"]),
-                alarm_levels,
-            )
-            action_left, action_right = st.columns(2)
-
-            with action_left:
-                if next_alarm is None:
-                    st.caption("No higher alarm level is configured for this Event Type in the imported alarm table.")
-                else:
-                    level = int(next_alarm["alarm_level"])
-                    next_alarm_plan = str(next_alarm["response_plan"])
-                    alarm_plan_available = next_alarm_plan in set(response_plan_meta["resp_plan_name"].astype(str))
-                    st.write(f"**Next Alarm:** Level {level} → `{next_alarm_plan}`")
-                    if not alarm_plan_available:
-                        st.warning(
-                            "This CAD alarm-level record references a response plan that is not present in the supplied Response_Plans export. The mapping is preserved, but CADence will not invent the missing plan."
-                        )
-                    if st.button(
-                        f"Add Alarm Level {level}",
-                        use_container_width=True,
-                        disabled=not alarm_plan_available,
-                        key=_scenario_key(f"add_alarm_v010_{incident['event_type']}_{level}"),
-                    ):
-                        working_state = copy.deepcopy(state)
-                        try:
-                            new_state = simulate_response_plan(
-                                next_alarm_plan,
-                                units,
-                                state=working_state,
-                                source_kind=f"Alarm {level}",
-                                incident_beat=str(incident.get("incident_beat", "")),
-                            )
-                            incident["state"] = new_state
-                            incident["current_alarm_level"] = level
-                            st.session_state[incident_key] = incident
-                            st.rerun()
-                        except UnsupportedConfigurationError as exc:
-                            st.error(f"Alarm plan cannot yet be fully simulated: {exc}")
-                        except Exception as exc:
-                            st.error(f"Unable to apply alarm plan: {exc}")
-
-            with action_right:
-                ad_hoc_options = ad_hoc_plan_names(response_plan_meta)
-                selected_ad_hoc = st.selectbox(
-                    "Ad Hoc Response Plan",
-                    options=ad_hoc_options,
-                    index=None,
-                    placeholder="Select an Ad Hoc plan",
-                    key=_scenario_key("ad_hoc_plan_v010"),
-                )
-                if st.button(
-                    "Apply Ad Hoc Plan",
-                    use_container_width=True,
-                    disabled=not selected_ad_hoc,
-                    key=_scenario_key("apply_ad_hoc_v010"),
-                ):
-                    working_state = copy.deepcopy(state)
-                    try:
-                        new_state = simulate_response_plan(
-                            str(selected_ad_hoc),
-                            units,
-                            state=working_state,
-                            source_kind="Ad Hoc",
-                            incident_beat=str(incident.get("incident_beat", "")),
-                        )
-                        incident["state"] = new_state
-                        st.session_state[incident_key] = incident
-                        st.rerun()
-                    except UnsupportedConfigurationError as exc:
-                        st.error(f"Ad Hoc plan cannot yet be fully simulated: {exc}")
-                    except Exception as exc:
-                        st.error(f"Unable to apply Ad Hoc plan: {exc}")
-
-            if st.button("Reset Active Incident", use_container_width=True, key=_scenario_key("reset_incident_v010")):
-                del st.session_state[incident_key]
-                st.rerun()
+        if not is_operations:
+            _render_incident_actions()
 
         if incident.get("routing_mode") == "OpenStreetMap / OSRM" and route_map_rows and incident_point_active is not None:
             dispatched_ids = [a.unit_id for a in ordered_assignments]
@@ -3039,7 +3123,7 @@ if page == "Scenarios":
                         st.warning(failure_text)
                     st.dataframe(
                         route_df.drop(
-                            columns=["Travel Time (sec)", "Latitude", "Longitude", "Route Color"],
+                            columns=["Travel Time (sec)", "Latitude", "Longitude", "Route Color"] + (["Vehicle"] if is_operations else []),
                             errors="ignore",
                         ),
                         hide_index=True,
@@ -3057,24 +3141,28 @@ if page == "Scenarios":
                     pair = (kind, plan_name)
                     if pair not in applied_top_level:
                         applied_top_level.append(pair)
-                flow_plan_options = [p for _, p in applied_top_level] or [incident["initial_response_plan"]]
+                flow_plan_options = list(dict.fromkeys(p for _, p in applied_top_level)) or [incident["initial_response_plan"]]
                 flow_plan = st.selectbox(
                     "Applied plan",
                     options=flow_plan_options,
+                    format_func=(lambda plan: ops_supplemental_descriptions.get(plan, plan)) if is_operations else str,
                     key=_scenario_key("technical_plan_flow_v010"),
                 )
-                st.dataframe(
-                    pd.DataFrame(plan_flow_rows(flow_plan, response_plan_items, response_plan_meta)),
-                    hide_index=True,
-                    use_container_width=True,
-                )
+                if flow_plan and is_operations:
+                    _show_operational_plan(flow_plan, "technical")
+                elif flow_plan:
+                    st.dataframe(
+                        pd.DataFrame(plan_flow_rows(flow_plan, response_plan_items, response_plan_meta)),
+                        hide_index=True,
+                        use_container_width=True,
+                    )
 
             with tech_tabs[3]:
                 history_rows = []
                 for idx, (kind, plan_name) in enumerate(state.applied_plans, start=1):
                     if str(kind).startswith("Nested from"):
                         continue
-                    history_rows.append({"Sequence": idx, "Action": kind, "Response Plan": plan_name})
+                    history_rows.append({"Sequence": idx, "Action": "Supplemental response" if is_operations and kind == "Ad Hoc" else kind, "Response Plan": ops_supplemental_descriptions.get(plan_name, plan_name) if is_operations else plan_name})
                 st.dataframe(pd.DataFrame(history_rows), hide_index=True, use_container_width=True)
 
     st.caption(
