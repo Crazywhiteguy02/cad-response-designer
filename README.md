@@ -662,3 +662,13 @@ Unit → Vehicle and delay data.
   and driveway delay.
 - Dashboard routing readiness now considers both coordinate coverage and review
   flags rather than only checking for nonblank coordinates.
+
+
+## v0.12.0.1 — deployment data-path hotfix
+
+Streamlit Cloud could load the new v0.12 Python modules while an older or
+incomplete `data/` folder remained in the GitHub repository. This release
+keeps the normal `data/` directory and also includes root-level fallback copies
+of every runtime dataset. Versioned CADence loaders resolve `/data` first and
+then the repository root. This prevents a missing nested data file from causing
+an import-time crash such as `attribute_dictionary.csv` not found.

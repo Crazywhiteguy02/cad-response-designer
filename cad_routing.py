@@ -10,16 +10,36 @@ from typing import Iterable
 import pandas as pd
 import requests
 
-DATA_DIR = Path(__file__).resolve().parent / "data"
-STATION_FILE = DATA_DIR / "station_crosswalk.csv"
-GEOCODE_SEED_FILE = DATA_DIR / "geocode_seeds.csv"
+BASE_DIR = Path(__file__).resolve().parent
+DATA_DIR = BASE_DIR / "data"
+
+
+def _data_file(name: str) -> Path:
+    """Resolve packaged data from /data first, then repository root.
+
+    The root fallback makes Streamlit/GitHub deployments resilient when a web
+    upload preserves top-level files but misses a nested data folder.
+    """
+    primary = DATA_DIR / name
+    if primary.exists():
+        return primary
+    fallback = BASE_DIR / name
+    if fallback.exists():
+        return fallback
+    raise FileNotFoundError(
+        f"CADence data file '{name}' is missing. Upload the complete deployment "
+        "package, including the data folder or the root fallback copy."
+    )
+
+STATION_FILE = _data_file("station_crosswalk.csv")
+GEOCODE_SEED_FILE = _data_file("geocode_seeds.csv")
 
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
 CENSUS_GEOCODER_URL = "https://geocoding.geo.census.gov/geocoder/locations/onelineaddress"
 OSRM_TABLE_URL = "https://router.project-osrm.org/table/v1/driving"
 OSRM_ROUTE_URL = "https://router.project-osrm.org/route/v1/driving"
 
-USER_AGENT = "CADence/0.12.0 (public-safety response-planning simulator)"
+USER_AGENT = "CADence/0.12.0.1 (public-safety response-planning simulator)"
 
 _METERS_PER_MILE = 1609.344
 _last_nominatim_request = 0.0

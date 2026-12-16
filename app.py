@@ -46,7 +46,7 @@ from cad_routing import (
 )
 
 st.set_page_config(
-    page_title="CADence v0.12.0",
+    page_title="CADence v0.12.0.1",
     page_icon="C",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -1111,7 +1111,7 @@ with st.sidebar:
         key="cadence_page_v090",
     )
     st.markdown(
-        '<div style="margin-top:1rem;color:rgba(255,255,255,.38);font-size:.68rem;">CADence v0.12.0</div>',
+        '<div style="margin-top:1rem;color:rgba(255,255,255,.38);font-size:.68rem;">CADence v0.12.0.1</div>',
         unsafe_allow_html=True,
     )
 
