@@ -17,6 +17,7 @@ from cad_response_plans import (
     ad_hoc_plan_names,
     next_alarm_for_event,
     plan_flow_rows,
+    get_response_plan,
 )
 from cad_event_config import (
     load_event_plan_map,
@@ -46,7 +47,7 @@ from cad_routing import (
 )
 
 st.set_page_config(
-    page_title="CADence v0.12.0.2",
+    page_title="CADence v0.13.0",
     page_icon="C",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -1074,11 +1075,25 @@ default_units = [
 ]
 default_units = [u for u in default_units if u in set(catalog["unit_id"])]
 
-if "scenario_overrides" not in st.session_state:
-    st.session_state.scenario_overrides = {}
+# Workspace selection is a UX boundary, not authentication or authorization.
+WORKSPACE_PAGES = {
+    "Operations": ("Dashboard", "Event Type Lookup", "Scenarios"),
+    "Admin Studio": (
+        "Dashboard", "Event Types", "Response Plans", "Units & Resources",
+        "Capabilities", "Equipment", "Additional Alarms", "Scenarios",
+        "Analysis", "Reports", "Settings",
+    ),
+}
+PAGE_LABELS = {
+    "Scenarios": "Run Scenario",
+    "Capabilities": "Requirements & Capabilities",
+}
 
-if "station_active_overrides" not in st.session_state:
-    st.session_state.station_active_overrides = {}
+
+def _reset_workspace_navigation():
+    st.session_state["cadence_page_v090"] = "Dashboard"
+    st.session_state["cadence_global_search_v090"] = ""
+
 
 with st.sidebar:
     st.markdown(
@@ -1094,26 +1109,38 @@ with st.sidebar:
         """,
         unsafe_allow_html=True,
     )
-    page = st.radio(
-        "Navigation",
-        [
-            "Dashboard",
-            "Response Plans",
-            "Units & Resources",
-            "Capabilities",
-            "Equipment",
-            "Scenarios",
-            "Analysis",
-            "Reports",
-            "Settings",
-        ],
-        label_visibility="collapsed",
-        key="cadence_page_v090",
+    workspace = st.selectbox(
+        "Workspace", options=list(WORKSPACE_PAGES),
+        key="cadence_workspace_v013", on_change=_reset_workspace_navigation,
     )
+    is_operations = workspace == "Operations"
+    page_options = WORKSPACE_PAGES[workspace]
+    if st.session_state.get("cadence_page_v090", "Dashboard") not in page_options:
+        st.session_state["cadence_page_v090"] = "Dashboard"
+    page = st.radio(
+        "Navigation", page_options,
+        format_func=lambda value: PAGE_LABELS.get(value, value),
+        label_visibility="collapsed", key="cadence_page_v090",
+    )
+    st.caption("Simulation only · Imported baseline is read-only")
     st.markdown(
-        '<div style="margin-top:1rem;color:rgba(255,255,255,.38);font-size:.68rem;">CADence v0.12.0.2</div>',
+        '<div style="margin-top:1rem;color:rgba(255,255,255,.38);font-size:.68rem;">CADence v0.13.0</div>',
         unsafe_allow_html=True,
     )
+
+
+# Independent in-memory scenario and station-test state in each workspace.
+workspace_slug = "ops" if is_operations else "admin"
+scenario_override_key = f"scenario_overrides_{workspace_slug}"
+station_override_key = f"station_active_overrides_{workspace_slug}"
+incident_key = f"incident_v010_{workspace_slug}"
+for state_key in (scenario_override_key, station_override_key):
+    if state_key not in st.session_state:
+        st.session_state[state_key] = {}
+
+
+def _scenario_key(name: str) -> str:
+    return f"{name}_{workspace_slug}"
 
 
 with st.container(key="global_topbar"):
@@ -1121,17 +1148,16 @@ with st.container(key="global_topbar"):
     with search_col:
         global_search = st.text_input(
             "Global search",
-            placeholder="Search plans, units, or scenarios...",
+            placeholder=("Search Event Types..." if is_operations else "Search plans, units, or requirements..."),
             label_visibility="collapsed",
             key="cadence_global_search_v090",
         )
     with user_col:
         st.markdown(
-            """
+            f"""
             <div class="top-user">
-              <div class="top-bell">◌</div>
               <div class="top-avatar">C</div>
-              <div class="top-user-name">CADence User ▾</div>
+              <div class="top-user-name">{html.escape(workspace)}</div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -1182,7 +1208,7 @@ def _attribute_list_from_value(value) -> list[str]:
 def _effective_stations() -> pd.DataFrame:
     """Apply session-scoped station availability without requiring a routing.py helper."""
     effective = stations.copy()
-    overrides = st.session_state.get("station_active_overrides", {})
+    overrides = st.session_state.get(station_override_key, {})
     for sid, enabled in overrides.items():
         mask = effective["cad_station_id"].astype(str) == str(sid)
         effective.loc[mask, "active"] = bool(enabled)
@@ -1623,7 +1649,8 @@ def _workspace_header(title: str, subtitle: str):
 
 def _navigate_to(page_name: str):
     """Navigate using the existing sidebar radio without introducing a second router."""
-    st.session_state["cadence_page_v090"] = page_name
+    if page_name in WORKSPACE_PAGES[workspace]:
+        st.session_state["cadence_page_v090"] = page_name
 
 
 def _dashboard_search_results(query: str, limit: int = 10) -> list[dict]:
@@ -1732,13 +1759,14 @@ def _render_dispatch_cards(result_rows: list[dict]):
     )
 
 
-if page == "Dashboard":
+if page == "Dashboard" and not is_operations:
     _workspace_header(
-        "Dashboard",
-        "Your operational workspace for response planning, validation, and simulation.",
+        "Admin Studio",
+        "Review the imported production baseline, validate configuration, and test response behavior.",
     )
 
-    effective_stations = _effective_stations()
+    st.info("Production baseline is read-only. Scenario overrides are temporary; draft creation, editing, versioning and optimization are planned for later releases.")
+    effective_stations = stations.copy()
     active_stations = effective_stations[effective_stations["active"]].copy()
     active_station_count = len(active_stations)
 
@@ -1903,7 +1931,7 @@ if page == "Dashboard":
           <div class="panel-shell" style="margin-bottom:0;">
             <div class="panel-heading">
               <div class="panel-title">Incident Capabilities</div>
-              <div class="panel-link">Current v0.11 model</div>
+              <div class="panel-link">Current simulation capabilities</div>
             </div>
             <div class="health-list">
               <div class="health-row">
@@ -1953,7 +1981,144 @@ if page == "Dashboard":
     )
 
 
-if page == "Response Plans":
+def _event_catalog(query: str = "") -> pd.DataFrame:
+    rows = event_plan_map[["event_type", "description"]].drop_duplicates().sort_values("event_type")
+    q = query.strip()
+    if q:
+        rows = rows[rows["event_type"].str.contains(q, case=False, regex=False) |
+                    rows["description"].str.contains(q, case=False, regex=False)]
+    return rows
+
+
+def _open_event_scenario(event: str, condition_name: str):
+    st.session_state[_scenario_key("pending_event")] = (event, condition_name)
+    _navigate_to("Scenarios")
+
+
+def _show_operational_plan(plan_name: str):
+    if not plan_name:
+        st.info("No response plan is configured for this operational condition.")
+        return
+    if plan_name not in set(response_plan_meta["resp_plan_name"]):
+        st.warning("The associated response plan is missing from the imported library.")
+        return
+    plan = get_response_plan(plan_name, response_plan_items, response_plan_meta)
+    rows = []
+    for item in sorted(plan.items.values(), key=lambda item: item.item_id):
+        alternatives = []
+        for a in item.alternatives:
+            label = f"{a.quantity} × {a.requirement}"
+            if a.max_route is not None and a.max_route > 0:
+                label += f" (max {a.max_route:g} min)"
+            alternatives.append(label)
+        content = " OR ".join(alternatives)
+        if item.item_type == 2:
+            content = f"Check: {content}" if content else "Evaluate condition"
+        elif item.item_type == 3:
+            content = item.plan_ref
+        elif item.item_type == 0:
+            content = "Continue / no action"
+        rows.append({"Step": item.item_id, "Action": item.item_type_name,
+                     "Requirement / Plan": content, "Yes / Success": str(item.success_item_id or "End"),
+                     "No / Failure": str(item.failure_item_id or "End")})
+    st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+    st.caption("Configured decision paths, not a predicted apparatus assignment. Actual recommendations depend on available units and their capabilities.")
+
+
+if page == "Dashboard" and is_operations:
+    _workspace_header("Operations", "Understand the configured response and test incident outcomes.")
+    st.markdown("<div class='dashboard-section-title'>Start here</div>", unsafe_allow_html=True)
+    left, right = st.columns(2)
+    with left:
+        with st.container(border=True):
+            st.subheader("Run a scenario")
+            st.write("Choose an Event Type and operational condition, set the incident location and available resources, then review the recommended response.")
+            st.button("Run Scenario", type="primary", use_container_width=True,
+                      key="ops_run_v013", on_click=_navigate_to, args=("Scenarios",))
+    with right:
+        with st.container(border=True):
+            st.subheader("Look up an Event Type")
+            st.write("See which response plan is used under each operational condition and which additional alarms are configured.")
+            st.button("Event Type Lookup", use_container_width=True,
+                      key="ops_lookup_v013", on_click=_navigate_to, args=("Event Type Lookup",))
+    active = st.session_state.get(incident_key)
+    if active:
+        with st.container(border=True):
+            st.subheader("Active scenario")
+            st.write(f"**{active['event_type']} — {active['event_description']}** | Alarm {active['current_alarm_level']} | {len(assignments_in_dispatch_order(active['state']))} recommended units")
+            st.button("Resume Scenario", key="ops_resume_v013", on_click=_navigate_to, args=("Scenarios",))
+    if global_search.strip():
+        st.subheader("Matching Event Types")
+        matches = _event_catalog(global_search)
+        if matches.empty:
+            st.info("No matching Event Types.")
+        else:
+            st.dataframe(matches.head(10).rename(columns={"event_type":"Event Type", "description":"Description"}), hide_index=True, use_container_width=True)
+            st.button("Open Event Type Lookup", key="ops_search_v013", on_click=_navigate_to, args=("Event Type Lookup",))
+    st.subheader("Operational conditions")
+    cols = st.columns(3)
+    for col, record in zip(cols, operational_conditions(event_plan_map)):
+        with col:
+            with st.container(border=True):
+                st.caption(f"Condition {record['operational_condition']}")
+                st.write(f"**{record['condition_name']}**")
+    st.caption("Uses the imported CAD configuration. No connection to live CAD; unit availability and staffing are scenario inputs.")
+
+
+if page == "Event Type Lookup" and is_operations:
+    _workspace_header("Event Type Lookup", "Find the associated response plan and escalation options.")
+    events = _event_catalog(global_search)
+    if events.empty:
+        st.info("No matching Event Types. Clear the search to see all events.")
+    else:
+        descriptions = dict(zip(events["event_type"], events["description"]))
+        if st.session_state.get("ops_lookup_event_v013") not in descriptions:
+            st.session_state["ops_lookup_event_v013"] = next(iter(descriptions))
+        selected_event = st.selectbox("Event Type", list(descriptions), index=None, format_func=lambda value: f"{value} — {descriptions[value]}", key="ops_lookup_event_v013")
+        conditions = {row["operational_condition"]: row["condition_name"] for row in operational_conditions(event_plan_map)}
+        selected_condition = st.selectbox("Operational Condition", list(conditions), format_func=lambda value: conditions[value], key="ops_lookup_condition_v013")
+        mapping = resolve_response_plan(selected_event, selected_condition, event_plan_map)
+        selected_plan_name = mapping["response_plan_id"]
+        st.markdown(f"**Associated response plan:** {selected_plan_name or 'Not configured'}")
+        st.button("Run Scenario with this Event Type", type="primary", use_container_width=True,
+                  key="ops_lookup_run_v013", disabled=selected_plan_name not in set(response_plan_meta["resp_plan_name"]),
+                  on_click=_open_event_scenario, args=(selected_event, conditions[selected_condition]))
+        with st.container(border=True):
+            st.subheader("Response plan")
+            _show_operational_plan(selected_plan_name)
+        with st.expander("All operational condition mappings"):
+            view = event_plan_map[event_plan_map["event_type"] == selected_event]
+            st.dataframe(view[["condition_name", "response_plan_id"]].rename(columns={"condition_name": "Condition", "response_plan_id": "Response Plan"}), hide_index=True, use_container_width=True)
+        with st.expander("Additional alarms"):
+            view = alarm_levels[alarm_levels["event_type"] == selected_event].sort_values("alarm_level")
+            if view.empty:
+                st.info("No additional alarm levels are present in the imported configuration.")
+            else:
+                st.dataframe(view[["alarm_level", "response_plan"]].rename(columns={"alarm_level":"Alarm Level", "response_plan":"Response Plan"}), hide_index=True, use_container_width=True)
+                st.caption("Based on the supplied alarm configuration; not a guarantee that each referenced plan is available in the import.")
+
+
+if page == "Event Types" and not is_operations:
+    _workspace_header("Event Types", "Review the imported FIRE event configuration and associated response plans.")
+    q = st.text_input("Search Event Type or description", value=global_search, key="admin_events_search_v013")
+    events = _event_catalog(q)
+    view = event_plan_map[event_plan_map["event_type"].isin(events["event_type"])].copy()
+    view = view[["event_type", "description", "condition_name", "response_plan_id"]].rename(columns={"event_type":"Event Type", "description":"Description", "condition_name":"Operational Condition", "response_plan_id":"Response Plan"})
+    st.caption(f"{len(events)} matching Event Types · Read-only imported baseline")
+    st.dataframe(view, hide_index=True, use_container_width=True)
+
+
+if page == "Additional Alarms" and not is_operations:
+    _workspace_header("Additional Alarms", "Review configured escalation mappings and referenced plan availability.")
+    options = ["All Event Types"] + sorted(alarm_levels["event_type"].unique().tolist())
+    choice = st.selectbox("Event Type", options, key="admin_alarm_event_v013")
+    view = alarm_levels.copy() if choice == "All Event Types" else alarm_levels[alarm_levels["event_type"] == choice].copy()
+    view["Plan Available"] = view["response_plan"].isin(response_plan_meta["resp_plan_name"])
+    st.dataframe(view[["event_type", "alarm_level", "response_plan", "Plan Available", "pager_id", "instructions"]].rename(columns={"event_type":"Event Type", "alarm_level":"Alarm Level", "response_plan":"Response Plan", "pager_id":"Pager ID", "instructions":"Instructions"}), hide_index=True, use_container_width=True)
+    st.caption("Source: supplied CADDBM alarm grids. Missing response plans are not inferred; configuration remains read-only.")
+
+
+if page == "Response Plans" and not is_operations:
     _workspace_header(
         "Response Plans",
         "Imported CAD response plans, event mappings, Ad Hoc availability, and additional-alarm configuration.",
@@ -2044,8 +2209,8 @@ if page == "Response Plans":
             )
 
 
-if page == "Units & Resources":
-    _workspace_header("Units & Resources", "Manage the regional unit inventory and station availability.")
+if page == "Units & Resources" and not is_operations:
+    _workspace_header("Units & Resources", "Review the imported regional inventory and set temporary station availability for admin scenarios.")
 
     units_tab, stations_tab = st.tabs(["Units", "Stations"])
 
@@ -2126,6 +2291,7 @@ if page == "Units & Resources":
         st.dataframe(display.head(1000), hide_index=True, use_container_width=True)
 
     with stations_tab:
+        st.caption("Station availability changes apply only to Admin Studio simulations in this session; they do not modify the imported baseline.")
         effective_stations = _effective_stations()
         active_station_count = int(effective_stations["active"].sum())
         jurisdiction_count = effective_stations["jurisdiction"].replace("", pd.NA).dropna().nunique()
@@ -2191,10 +2357,10 @@ if page == "Units & Resources":
         )
         for _, row in edited_stations.iterrows():
             sid = str(row["CAD Station ID"])
-            st.session_state.station_active_overrides[sid] = bool(row["Active"])
+            st.session_state[station_override_key][sid] = bool(row["Active"])
 
 
-if page == "Capabilities":
+if page == "Capabilities" and not is_operations:
     _workspace_header(
         "Capabilities",
         "Imported DEFINE REQUIREMENT criteria, linked equipment/resources, unit attributes, and personnel skill M.",
@@ -2262,7 +2428,7 @@ if page == "Capabilities":
         st.write(", ".join(ATTRIBUTE_OPTIONS))
 
 
-if page == "Equipment":
+if page == "Equipment" and not is_operations:
     _workspace_header("Equipment", "Equipment codes used for unit capability and response-plan qualification.")
 
     equipment_rows = [{"Equipment Code": code, "Status": "Modeled"} for code in EQUIPMENT_OPTIONS]
@@ -2282,8 +2448,8 @@ if page == "Equipment":
 
 if page == "Scenarios":
     _workspace_header(
-        "Scenarios",
-        "Simulate an event type against operational conditions, available units, and routing.",
+        "Run Scenario" if is_operations else "Scenario Lab",
+        "Test the imported response plan using incident location and available resources.",
     )
 
     condition_records = operational_conditions(event_plan_map)
@@ -2303,12 +2469,19 @@ if page == "Scenarios":
         }
         condition_labels = [condition_label_by_id[cid] for cid in condition_ids]
 
+        pending = st.session_state.pop(_scenario_key("pending_event"), None)
+        condition_key = _scenario_key("operational_condition_v070")
+        event_key = _scenario_key("event_type_v070")
+        if pending and pending[1] in condition_labels:
+            st.session_state[condition_key] = pending[1]
+        if st.session_state.get(condition_key) not in condition_labels:
+            st.session_state[condition_key] = condition_labels[0]
         condition_choice = st.segmented_control(
             "Operational Condition",
             options=condition_labels,
-            default=condition_labels[0],
+            default=None,
             selection_mode="single",
-            key="operational_condition_v070",
+            key=_scenario_key("operational_condition_v070"),
             width="stretch",
         )
         condition_choice = condition_choice or condition_labels[0]
@@ -2318,11 +2491,16 @@ if page == "Scenarios":
         event_ids = [r["event_type"] for r in event_records]
         event_descriptions = {r["event_type"]: r["description"] for r in event_records}
 
+        if pending and pending[0] in event_ids:
+            st.session_state[event_key] = pending[0]
+        if st.session_state.get(event_key) not in event_ids:
+            st.session_state[event_key] = event_ids[0]
         event_type = st.selectbox(
             "Event Type",
             options=event_ids,
+            index=None,
             format_func=lambda x: f"{x} — {event_descriptions[x]}",
-            key="event_type_v070",
+            key=_scenario_key("event_type_v070"),
         )
 
         mapping = resolve_response_plan(event_type, condition_id, event_plan_map)
@@ -2334,10 +2512,14 @@ if page == "Scenarios":
               <span class="context-pill">Condition {condition_id}</span>
               <span class="context-main">{html.escape(event_type)}</span>
               <span class="context-desc">{html.escape(event_descriptions[event_type])}</span>
+              <span class="context-pill">Plan: {html.escape(str(response_plan_id) or "Not configured")}</span>
             </div>
             """,
             unsafe_allow_html=True,
         )
+
+        if is_operations and st.checkbox("Show associated response plan", key=_scenario_key("show_plan_v013")):
+            _show_operational_plan(response_plan_id)
 
     st.write("")
 
@@ -2349,7 +2531,7 @@ if page == "Scenarios":
             options=["Road Network", "Manual Time"],
             default="Road Network",
             selection_mode="single",
-            key="routing_mode_v070",
+            key=_scenario_key("routing_mode_v070"),
             width="stretch",
             help=(
                 "Road Network uses OpenStreetMap / OSRM travel time. "
@@ -2375,7 +2557,7 @@ if page == "Scenarios":
                 options=["Address", "Coordinates"],
                 default="Address",
                 selection_mode="single",
-                key="incident_mode_v070",
+                key=_scenario_key("incident_mode_v070"),
                 width="stretch",
             )
             incident_choice = incident_choice or "Address"
@@ -2390,7 +2572,7 @@ if page == "Scenarios":
                     "Incident address",
                     placeholder="12000 Government Center Pkwy, Fairfax, VA 22035",
                     label_visibility="collapsed",
-                    key="incident_address_v070",
+                    key=_scenario_key("incident_address_v070"),
                 )
             else:
                 lat_c, lon_c = st.columns(2)
@@ -2401,7 +2583,7 @@ if page == "Scenarios":
                         max_value=90.0,
                         value=38.8500,
                         format="%.6f",
-                        key="incident_lat_v070",
+                        key=_scenario_key("incident_lat_v070"),
                     )
                 with lon_c:
                     incident_lon = st.number_input(
@@ -2410,7 +2592,7 @@ if page == "Scenarios":
                         max_value=180.0,
                         value=-77.3000,
                         format="%.6f",
-                        key="incident_lon_v070",
+                        key=_scenario_key("incident_lon_v070"),
                     )
         else:
             st.caption("Manual Time uses the Test Time value in Unit Configuration.")
@@ -2420,7 +2602,7 @@ if page == "Scenarios":
             value="",
             placeholder="Example: 421",
             help="Required only when the imported CAD requirement uses Primary Beat. CADence does not infer CAD beats from the street address.",
-            key="incident_beat_v010",
+            key=_scenario_key("incident_beat_v010"),
         ).strip()
 
     st.write("")
@@ -2428,12 +2610,14 @@ if page == "Scenarios":
     with st.container(border=True):
         _section_header("Resources", "Units in service")
 
+        if is_operations:
+            st.caption("The initial unit list and staffing/equipment values are test defaults, not a live lineup. Adjust them to represent your scenario.")
         selected_ids = st.multiselect(
             "Available units",
             options=catalog["unit_id"].tolist(),
             default=default_units,
             help="Only selected units participate in the simulation.",
-            key="units_in_service_v070",
+            key=_scenario_key("units_in_service_v070"),
         )
 
         selected = (
@@ -2460,14 +2644,14 @@ if page == "Scenarios":
         rows = []
         for _, r in selected.iterrows():
             uid = r["unit_id"]
-            saved = st.session_state.scenario_overrides.get(uid, {})
+            saved = st.session_state[scenario_override_key].get(uid, {})
             rows.append({
                 "Unit ID": uid,
                 "Unit Type": r["unit_type"],
                 "Beat": saved.get("Beat", r["beat"]),
                 "Station": saved.get("Station", r["station_id"]),
                 "Attributes": _attribute_list_from_value(
-                    saved.get("Attributes", r["default_attributes"])
+                    r["default_attributes"] if is_operations else saved.get("Attributes", r["default_attributes"])
                 ),
                 "Equipment": _equipment_list_from_saved(
                     saved, r.get("default_equipment", "")
@@ -2490,7 +2674,7 @@ if page == "Scenarios":
                     scenario_df,
                     hide_index=True,
                     use_container_width=True,
-                    disabled=["Unit ID", "Unit Type", "Vehicle ID", "Typical ALS Equipment"],
+                    disabled=["Unit ID", "Unit Type", "Vehicle ID", "Typical ALS Equipment"] + (["Attributes"] if is_operations else []),
                     column_config={
                         "Beat": st.column_config.SelectboxColumn(
                             "Beat",
@@ -2535,7 +2719,7 @@ if page == "Scenarios":
                             "Typical ALS Equipment",
                         ),
                     },
-                    key="scenario_editor_v070",
+                    key=_scenario_key("scenario_editor_v070"),
                 )
 
             for _, row in edited.iterrows():
@@ -2546,7 +2730,7 @@ if page == "Scenarios":
                 if not isinstance(attributes, list):
                     attributes = [] if pd.isna(attributes) else [str(attributes)]
 
-                st.session_state.scenario_overrides[str(row["Unit ID"])] = {
+                st.session_state[scenario_override_key][str(row["Unit ID"])] = {
                     "Beat": str(row["Beat"]),
                     "Station": str(row["Station"]),
                     "Attributes": attributes,
@@ -2589,7 +2773,7 @@ if page == "Scenarios":
                     options=["Dispatched", "Dispatched + Selected", "All In Service"],
                     default="Dispatched",
                     selection_mode="single",
-                    key="map_scope_v070",
+                    key=_scenario_key("map_scope_v070"),
                     width="stretch",
                 )
                 map_choice = map_choice or "Dispatched"
@@ -2599,7 +2783,7 @@ if page == "Scenarios":
                         "Additional units",
                         options=selected_ids,
                         default=[],
-                        key="map_extra_v070",
+                        key=_scenario_key("map_extra_v070"),
                     )
                 elif map_choice == "All In Service":
                     map_scope = "All in-service units"
@@ -2617,7 +2801,7 @@ if page == "Scenarios":
         type="primary",
         use_container_width=True,
         disabled=run_disabled,
-        key="run_initial_dispatch_v010",
+        key=_scenario_key("run_initial_dispatch_v010"),
     )
 
     if run_simulation:
@@ -2664,7 +2848,7 @@ if page == "Scenarios":
                     source_kind="Initial",
                     incident_beat=incident_beat,
                 )
-                st.session_state.incident_v010 = {
+                st.session_state[incident_key] = {
                     "event_type": event_type,
                     "event_description": event_descriptions[event_type],
                     "condition_id": condition_id,
@@ -2686,7 +2870,7 @@ if page == "Scenarios":
             except Exception as exc:
                 st.error(f"Simulation failed: {exc}")
 
-    incident = st.session_state.get("incident_v010")
+    incident = st.session_state.get(incident_key)
     if incident:
         state = incident["state"]
         units = incident["units"]
@@ -2764,7 +2948,7 @@ if page == "Scenarios":
                         f"Add Alarm Level {level}",
                         use_container_width=True,
                         disabled=not alarm_plan_available,
-                        key=f"add_alarm_v010_{incident['event_type']}_{level}",
+                        key=_scenario_key(f"add_alarm_v010_{incident['event_type']}_{level}"),
                     ):
                         working_state = copy.deepcopy(state)
                         try:
@@ -2777,7 +2961,7 @@ if page == "Scenarios":
                             )
                             incident["state"] = new_state
                             incident["current_alarm_level"] = level
-                            st.session_state.incident_v010 = incident
+                            st.session_state[incident_key] = incident
                             st.rerun()
                         except UnsupportedConfigurationError as exc:
                             st.error(f"Alarm plan cannot yet be fully simulated: {exc}")
@@ -2791,13 +2975,13 @@ if page == "Scenarios":
                     options=ad_hoc_options,
                     index=None,
                     placeholder="Select an Ad Hoc plan",
-                    key="ad_hoc_plan_v010",
+                    key=_scenario_key("ad_hoc_plan_v010"),
                 )
                 if st.button(
                     "Apply Ad Hoc Plan",
                     use_container_width=True,
                     disabled=not selected_ad_hoc,
-                    key="apply_ad_hoc_v010",
+                    key=_scenario_key("apply_ad_hoc_v010"),
                 ):
                     working_state = copy.deepcopy(state)
                     try:
@@ -2809,15 +2993,15 @@ if page == "Scenarios":
                             incident_beat=str(incident.get("incident_beat", "")),
                         )
                         incident["state"] = new_state
-                        st.session_state.incident_v010 = incident
+                        st.session_state[incident_key] = incident
                         st.rerun()
                     except UnsupportedConfigurationError as exc:
                         st.error(f"Ad Hoc plan cannot yet be fully simulated: {exc}")
                     except Exception as exc:
                         st.error(f"Unable to apply Ad Hoc plan: {exc}")
 
-            if st.button("Reset Active Incident", use_container_width=True, key="reset_incident_v010"):
-                del st.session_state["incident_v010"]
+            if st.button("Reset Active Incident", use_container_width=True, key=_scenario_key("reset_incident_v010")):
+                del st.session_state[incident_key]
                 st.rerun()
 
         if incident.get("routing_mode") == "OpenStreetMap / OSRM" and route_map_rows and incident_point_active is not None:
@@ -2877,7 +3061,7 @@ if page == "Scenarios":
                 flow_plan = st.selectbox(
                     "Applied plan",
                     options=flow_plan_options,
-                    key="technical_plan_flow_v010",
+                    key=_scenario_key("technical_plan_flow_v010"),
                 )
                 st.dataframe(
                     pd.DataFrame(plan_flow_rows(flow_plan, response_plan_items, response_plan_meta)),
@@ -2898,7 +3082,7 @@ if page == "Scenarios":
     )
 
 
-if page == "Analysis":
+if page == "Analysis" and not is_operations:
     _workspace_header("Analysis", "Compare response behavior, requirements, and resource utilization.")
 
     st.markdown(
@@ -2923,7 +3107,7 @@ if page == "Analysis":
     st.info("Analysis workflows will expand as additional response plans are modeled.")
 
 
-if page == "Reports":
+if page == "Reports" and not is_operations:
     _workspace_header("Reports", "Create auditable outputs from modeled response plans and simulation scenarios.")
 
     st.markdown(
@@ -2948,7 +3132,7 @@ if page == "Reports":
     st.info("Report generation is not yet enabled in this release.")
 
 
-if page == "Settings":
+if page == "Settings" and not is_operations:
     _workspace_header("Settings", "Operational-condition definitions and simulation environment settings.")
 
     with st.container(border=True):
@@ -2973,7 +3157,7 @@ if page == "Settings":
     with st.container(border=True):
         _section_header("Environment", "Deployment status")
         st.write("Simulation environment")
-        st.caption("No connection to production I/CAD.")
+        st.caption("No connection to production I/CAD. Workspace switching is a user-interface feature, not access control. Authentication and permission enforcement are not yet implemented.")
 
 
 st.divider()

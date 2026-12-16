@@ -4,7 +4,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_v080_uses_cadence_dashboard_shell():
     app=(ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'page_title="CADence v0.12.0.2"' in app
+    assert 'page_title="CADence v0.13.0"' in app
     assert '"Dashboard",' in app
     assert '"Response Plans",' in app
     assert '"Scenarios",' in app
@@ -21,7 +21,7 @@ def test_v080_brand_board_visual_system():
 
 def test_v080_has_dashboard_summary():
     app=(ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'if page == "Dashboard":' in app
+    assert 'if page == "Dashboard" and not is_operations:' in app
     assert 'class="dashboard-kpis"' in app
     assert 'Response Plans' in app
     assert 'ALPHA' in app

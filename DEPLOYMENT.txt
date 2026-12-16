@@ -1,7 +1,5 @@
-CADence v0.12.0.2
+CADence v0.13.0 — Workspace separation
 
-Hotfix for stale nested data precedence, Units & Resources display robustness, and
-regional-coordinate dashboard status.
+Extract the ZIP and commit all extracted files and folders to the root of the existing repository. app.py must be at repository root. Replace old files, including root-level data files; the preserved data/ fallback remains available. Do not upload the ZIP itself.
 
-Extract the ZIP and replace all repository contents. Root-level v0.12 datasets are
-authoritative for this release; matching copies remain in data/ for compatibility.
+Default workspace: Operations. Use the sidebar Workspace selector to open Admin Studio. Both workspaces remain accessible without separate role authentication. Use restricted/private deployment for real CAD configuration.

@@ -5,8 +5,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def _dashboard_source() -> str:
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    start = app.index('if page == "Dashboard":')
-    end = app.index('if page == "Response Plans":', start)
+    start = app.index('if page == "Dashboard" and not is_operations:')
+    end = app.index('if page == "Response Plans" and not is_operations:', start)
     return app[start:end]
 
 
