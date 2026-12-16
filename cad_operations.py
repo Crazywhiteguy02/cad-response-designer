@@ -10,6 +10,7 @@ from cad_requirements import REQUIREMENTS
 
 BASE_DIR = Path(__file__).resolve().parent
 AREA_LABEL = "Area (First Due)"
+OPS_SUPPLEMENTAL_EXCEPTIONS = {"FD-APP_1BU"}  # Operations-approved supplemental simulation; imported flag remains unchanged.
 OPS_UNIT_COLUMNS = ["Unit ID", "Unit Type", AREA_LABEL, "Equipment", "M Skills", "Vehicle Delay (sec)", "Test Time (min)"]
 
 def condition_label(condition_id, name):
@@ -25,7 +26,8 @@ def load_supplemental_descriptions():
 
 
 def supplemental_options(meta, descriptions):
-    eligible = set(meta.loc[meta["is_ad_hoc"], "resp_plan_name"])
+    known = set(meta["resp_plan_name"])
+    eligible = set(meta.loc[meta["is_ad_hoc"], "resp_plan_name"]) | (OPS_SUPPLEMENTAL_EXCEPTIONS & known)
     return sorted((p for p in descriptions if p in eligible), key=lambda p: (descriptions[p].casefold(), p))
 
 
@@ -131,7 +133,7 @@ def nested_plan_names(name, items_df, meta_df):
     return output
 
 
-def workflow_dot(plan):
+def workflow_dot(plan, *, compact=True):
     """Readable directed graph from the same PlanItem objects the simulator consumes.
 
     Collapse only connectors with an unambiguous next step, as the engine does.
@@ -147,7 +149,11 @@ def workflow_dot(plan):
         return "end" if not node else f"n{node}"
     def wrap(text, width=34):
         return "\n".join(textwrap.wrap(text, width=width, break_long_words=False, break_on_hyphens=False))
-    lines = ['digraph Response {', 'graph [rankdir=TB, bgcolor="transparent", pad="0.22", nodesep="0.34", ranksep="0.45", fontname="Arial", splines=polyline];', 'node [shape=box, style="rounded,filled", fontname="Arial", fontsize=13, margin="0.18,0.12", color="#A5B8D1", fillcolor="#F2F6FC", fontcolor="#011340"];', 'edge [fontname="Arial", fontsize=11, color="#72839A", fontcolor="#425466", arrowsize=0.75];', 'start [label="Start recommendation", fillcolor="#011340", fontcolor="white", color="#011340"];', 'end [label="Recommendation complete", fillcolor="#011340", fontcolor="white", color="#011340"];']
+    direction = "LR" if compact and len(plan.items) <= 4 and all(len(i.alternatives) <= 3 for i in plan.items.values()) else "TB"
+    spacing = 'pad="0.06", nodesep="0.19", ranksep="0.23"' if compact else 'pad="0.22", nodesep="0.34", ranksep="0.45"'
+    font = 11 if compact else 13
+    margins = "0.09,0.06" if compact else "0.18,0.12"
+    lines = ['digraph Response {', f'graph [rankdir={direction}, bgcolor="transparent", {spacing}, fontname="Arial", splines=polyline];', f'node [shape=box, style="rounded,filled", fontname="Arial", fontsize={font}, margin="{margins}", color="#A5B8D1", fillcolor="#F2F6FC", fontcolor="#011340"];', f'edge [fontname="Arial", fontsize={font-2}, color="#72839A", fontcolor="#425466", arrowsize=0.6];', 'start [label="Start recommendation", fillcolor="#011340", fontcolor="white", color="#011340"];', 'end [label="Recommendation complete", fillcolor="#011340", fontcolor="white", color="#011340"];']
     lines.append(f'start -> {target(min(plan.items) if plan.items else 0)};')
     for node, item in sorted(plan.items.items()):
         if item.item_type == 0 and target(node) != f"n{node}":
@@ -167,7 +173,7 @@ def workflow_dot(plan):
             label = "Already on incident?\n" + wrap(labels[0] if labels else "Condition not defined")
             if item.cond_type != 1 or item.param_name or item.unit_statuses:
                 label += "\nCheck configuration"
-            attrs = 'shape=diamond, style=filled, fillcolor="#FFF5DA", color="#BA8A25", margin="0.11,0.06"'
+            attrs = 'shape=diamond, style=filled, fillcolor="#FFF5DA", color="#BA8A25", margin="0.07,0.04"' if compact else 'shape=diamond, style=filled, fillcolor="#FFF5DA", color="#BA8A25", margin="0.11,0.06"'
         elif item.item_type == 3:
             label = "Run related response plan\n" + wrap(item.plan_ref or "Not specified")
             attrs = 'shape=box, peripheries=2, fillcolor="#E9F7FA", color="#329EB5"'

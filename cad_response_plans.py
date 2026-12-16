@@ -122,6 +122,7 @@ class ResponsePlan:
     resp_type: int
     is_ad_hoc: bool
     items: dict[int, PlanItem]
+    is_balance_enabled: int | None = None
 
 
 @lru_cache(maxsize=1)
@@ -220,7 +221,8 @@ def get_response_plan(name: str, items_df: pd.DataFrame | None = None, meta_df: 
             unit_statuses=str(first.get("unit_statuses", "")).strip(),
         )
 
-    return ResponsePlan(name=str(name), resp_type=resp_type, is_ad_hoc=is_ad_hoc, items=items)
+    return ResponsePlan(name=str(name), resp_type=resp_type, is_ad_hoc=is_ad_hoc, items=items,
+                        is_balance_enabled=_int(view.iloc[0].get("is_balance_enabled", ""), None))
 
 
 def plan_flow_rows(name: str, items_df: pd.DataFrame | None = None, meta_df: pd.DataFrame | None = None) -> list[dict]:

@@ -11,7 +11,7 @@ from cad_catalog import load_catalog
 from cad_operations import (
     AREA_LABEL, condition_label, load_supplemental_descriptions, supplemental_options,
     alarm_label, alarm_chain, area_station_lookup, field_unit_frame, merge_field_unit_edits,
-    nested_plan_names, workflow_dot,
+    nested_plan_names, workflow_dot, OPS_SUPPLEMENTAL_EXCEPTIONS,
 )
 from cad_attributes import load_attribute_dictionary
 from cad_requirements import REQUIREMENTS, load_requirement_source
@@ -32,7 +32,7 @@ from cad_event_config import (
 )
 from cad_engine import (
     scenario_units_from_frame,
-    simulate_response_plan,
+    simulate_response_plan, balance_response_plan, remove_incident_units, restore_incident_units,
     UnsupportedConfigurationError,
     SimulationState,
     pair_conflicts,
@@ -52,7 +52,7 @@ from cad_routing import (
 )
 
 st.set_page_config(
-    page_title="CADence v0.14.0",
+    page_title="CADence v0.14.1",
     page_icon="C",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -1132,7 +1132,7 @@ with st.sidebar:
     )
     st.caption("Simulation only · Imported baseline is read-only")
     st.markdown(
-        '<div style="margin-top:1rem;color:rgba(255,255,255,.38);font-size:.68rem;">CADence v0.14.0</div>',
+        '<div style="margin-top:1rem;color:rgba(255,255,255,.38);font-size:.68rem;">CADence v0.14.1</div>',
         unsafe_allow_html=True,
     )
 
@@ -2013,15 +2013,27 @@ def _show_operational_plan(plan_name: str, view_key: str = "overview"):
     if plan_name not in set(response_plan_meta["resp_plan_name"]):
         st.warning("The associated response plan is missing from the imported library.")
         return
-    st.caption("Blue boxes request resources; gold diamonds check resources already on the incident. Follow Yes/No or Satisfied/Not satisfied arrows. OR means alternatives, not additional units.")
-    st.graphviz_chart(workflow_dot(get_response_plan(plan_name, response_plan_items, response_plan_meta)), use_container_width=True)
+    st.caption("Blue: resources to recommend · Gold: decisions · OR: choose one alternative.")
+    def render_workflow(name, suffix):
+        plan = get_response_plan(name, response_plan_items, response_plan_meta)
+        full = st.checkbox("Full-size workflow", value=False, key=_scenario_key(f"full_flow_{view_key}_{suffix}_{name}"))
+        dot = workflow_dot(plan, compact=not full)
+        if full:
+            st.graphviz_chart(dot, use_container_width=True)
+        elif len(plan.items) <= 4:
+            st.graphviz_chart(dot, use_container_width=False)
+        else:
+            st.caption("Compact view — scroll inside the diagram to see the remaining steps.")
+            with st.container(height=400, border=True):
+                st.graphviz_chart(dot, use_container_width=False)
+    render_workflow(plan_name, "main")
     nested = nested_plan_names(plan_name, response_plan_items, response_plan_meta)
     if nested:
         with st.expander("Related response plans", expanded=False):
             selected = st.selectbox("View related workflow", nested, key=_scenario_key(f"nested_flow_{view_key}_{plan_name}"))
             if selected:
-                st.graphviz_chart(workflow_dot(get_response_plan(selected, response_plan_items, response_plan_meta)), use_container_width=True)
-    st.caption("Configured decision paths, not a guaranteed apparatus assignment. Actual recommendations depend on resource availability, equipment, personnel skills, location and timing. This simulation does not reproduce every CAD/GIS condition.")
+                render_workflow(selected, "nested")
+    st.caption("Configured decision paths; actual recommendations depend on availability, equipment, staffing, location and timing. Not all CAD/GIS conditions are modeled.")
 
 
 if page == "Dashboard" and is_operations:
@@ -2820,7 +2832,10 @@ if page == "Scenarios":
 
     st.write("")
 
-    run_disabled = scenario_df.empty or not str(response_plan_id).strip()
+    active_ops_incident = is_operations and bool(st.session_state.get(incident_key))
+    run_disabled = scenario_df.empty or not str(response_plan_id).strip() or active_ops_incident
+    if active_ops_incident:
+        st.caption("An incident is active. Use Change Event Type / Balance below to retain dispatched units, or Reset Active Incident to start over. The active incident uses its original resource and location snapshot.")
     if scenario_df.empty:
         st.info("Select at least one unit before running the simulation.")
     elif not str(response_plan_id).strip():
@@ -2884,6 +2899,7 @@ if page == "Scenarios":
                     "condition_id": condition_id,
                     "condition_name": condition_names[condition_id],
                     "initial_response_plan": response_plan_id,
+                    "current_response_plan": response_plan_id,
                     "current_alarm_level": 1,
                     "routing_mode": routing_mode,
                     "incident_beat": incident_beat,
@@ -2922,6 +2938,74 @@ if page == "Scenarios":
 
                 if is_operations:
                     st.caption(f"Active incident: {incident['event_type']} — {incident['event_description']} · {condition_label(incident['condition_id'], incident['condition_name'])}")
+                if is_operations:
+                    notice = incident.get("action_notice")
+                    if notice:
+                        st.info(notice)
+                    with st.expander("Change Event Type / Balance", expanded=True):
+                        # Reclassify using the active incident condition, not edited setup widgets.
+                        target_records = event_types_for_condition(str(incident["condition_id"]), event_plan_map)
+                        known_plans = set(response_plan_meta["resp_plan_name"])
+                        targets = {r["event_type"]: r for r in target_records if r["response_plan_id"] in known_plans}
+                        target_ids = sorted(targets)
+                        target = st.selectbox("New Event Type", target_ids,
+                            index=target_ids.index(incident["event_type"]) if incident["event_type"] in target_ids else None,
+                            format_func=lambda code: f"{code} — {targets[code]['description']}",
+                            key=_scenario_key(f"balance_event_v0141_{incident['event_type']}"))
+                        target_plan = targets[target]["response_plan_id"] if target else ""
+                        if target_plan:
+                            flag = get_response_plan(target_plan, response_plan_items, response_plan_meta).is_balance_enabled
+                            st.caption(f"Associated plan: {target_plan} · {condition_label(incident['condition_id'], incident['condition_name'])}")
+                            st.caption("Manual balance preview — exact CAD balancing behavior is not yet validated.")
+                            st.caption("Retains existing units and evaluates the selected Event Type’s initial response plan. Each unit can fill at most one exclusive requirement. Changing Event Type starts at its first alarm; prior alarm history is retained.")
+                            with st.expander("Preview new response plan", expanded=False):
+                                _show_operational_plan(target_plan, "balance_preview")
+                        if st.button("Change Event Type & Balance" if target != incident["event_type"] else "Balance Current Assignment",
+                            disabled=not target_plan, use_container_width=True, key=_scenario_key("apply_balance_v0141")):
+                            working_state = copy.deepcopy(state)
+                            old_event = incident["event_type"]
+                            before = set(working_state.consumed_units)
+                            trace_start = len(working_state.trace)
+                            try:
+                                if target != old_event:
+                                    change = f"{old_event} → {target} (retained {len(before)} units)"
+                                    working_state.incident_history.append({"Action": "Change Event Type", "Response Plan": target_plan, "Details": change})
+                                    working_state.trace.append(change)
+                                working_state.trace.append(f"CAD is_balance_enabled={flag}; manual balance preview (CAD flag behavior unvalidated).")
+                                working_state = balance_response_plan(target_plan, units, working_state, incident_beat=str(incident.get("incident_beat", "")))
+                                added = sorted(working_state.consumed_units - before)
+                                if target != old_event:
+                                    incident["current_alarm_level"] = 1
+                                incident.update(event_type=target, event_description=targets[target]["description"], current_response_plan=target_plan, state=working_state)
+                                incident["action_notice"] = f"{'Changed to ' + target if target != old_event else 'Balanced ' + target}. Retained {len(before)} unit(s). " + (f"Added {', '.join(added)}." if added else "No new units recommended.")
+                                if any("REQUIREMENT GROUP FAILED" in line for line in working_state.trace[trace_start:]):
+                                    incident["action_notice"] += " Some groups had no eligible alternative; review Trace for unmet or fallback paths."
+                                st.session_state[incident_key] = incident
+                                st.session_state[_scenario_key("pending_event")] = (target, incident["condition_name"])
+                                st.rerun()
+                            except Exception as exc:
+                                st.error(f"Unable to balance incident: {exc}")
+                    with st.expander("Remove or release units", expanded=False):
+                        remove_options = [a.unit_id for a in assignments_in_dispatch_order(state)]
+                        remove_selected = st.multiselect("Units to remove from incident", remove_options, key=_scenario_key("remove_units_v0141_" + "_".join(remove_options)))
+                        return_to_pool = st.checkbox("Keep removed units available for future recommendations", value=False, key=_scenario_key("return_removed_v0141"))
+                        st.caption("Removing a unit also removes its contribution to incident equipment and staffing. By default it stays unavailable for this incident until restored.")
+                        if st.button("Remove Selected Units", disabled=not remove_selected, use_container_width=True, key=_scenario_key("apply_remove_v0141")):
+                            working_state = copy.deepcopy(state)
+                            removed = remove_incident_units(working_state, remove_selected, return_to_pool=return_to_pool)
+                            incident["state"] = working_state
+                            incident["action_notice"] = f"Removed {', '.join(removed)}." if removed else "No units removed."
+                            st.session_state[incident_key] = incident
+                            st.rerun()
+                        if state.excluded_units:
+                            restore_selected = st.multiselect("Unavailable removed units", sorted(state.excluded_units), key=_scenario_key("restore_units_v0141_" + "_".join(sorted(state.excluded_units))))
+                            if st.button("Restore Availability", disabled=not restore_selected, use_container_width=True, key=_scenario_key("apply_restore_v0141")):
+                                working_state = copy.deepcopy(state)
+                                restored = restore_incident_units(working_state, restore_selected)
+                                incident["state"] = working_state
+                                incident["action_notice"] = f"Returned {', '.join(restored)} to available units. Not dispatched."
+                                st.session_state[incident_key] = incident
+                                st.rerun()
                 next_alarm = next_alarm_for_event(
                     incident["event_type"],
                     int(incident["current_alarm_level"]),
@@ -2963,6 +3047,8 @@ if page == "Scenarios":
                                         working_state = simulate_response_plan(str(alarm["response_plan"]), units, state=working_state, source_kind=f"Alarm {alarm['alarm_level']}", incident_beat=str(incident.get("incident_beat", "")))
                                     incident["state"] = working_state
                                     incident["current_alarm_level"] = int(target_level)
+                                    added = sorted(working_state.consumed_units - state.consumed_units)
+                                    incident["action_notice"] = f"{alarm_label(target_level)} applied. " + (f"Added {', '.join(added)}." if added else "No new units recommended; review Trace.")
                                     st.session_state[incident_key] = incident
                                     st.rerun()
                                 except UnsupportedConfigurationError as exc:
@@ -3018,6 +3104,8 @@ if page == "Scenarios":
                         key=_scenario_key("supplemental_plan_v014" if is_operations else "ad_hoc_plan_v010"),
                     )
                     if is_operations and selected_ad_hoc:
+                        if selected_ad_hoc in OPS_SUPPLEMENTAL_EXCEPTIONS:
+                            st.caption("Available for Operations simulation by request; imported CAD Ad Hoc flag is off.")
                         with st.expander("Preview supplemental response", expanded=False):
                             _show_operational_plan(selected_ad_hoc, "supplemental_preview")
                     if st.button(
@@ -3036,6 +3124,16 @@ if page == "Scenarios":
                                 incident_beat=str(incident.get("incident_beat", "")),
                             )
                             incident["state"] = new_state
+                            if is_operations:
+                                added = sorted(new_state.consumed_units - state.consumed_units)
+                                label = ops_supplemental_descriptions.get(str(selected_ad_hoc), str(selected_ad_hoc))
+                                if added:
+                                    detail = f"Added {', '.join(added)}."
+                                elif any("satisfied by existing incident capability" in t for t in new_state.trace[len(state.trace):]):
+                                    detail = "Existing incident capability credited; no new unit recommended. Review Trace for details."
+                                else:
+                                    detail = "No new eligible unit was recommended. Check availability, staffing, equipment, and Trace."
+                                incident["action_notice"] = f"{label}: {detail}"
                             st.session_state[incident_key] = incident
                             st.rerun()
                         except UnsupportedConfigurationError as exc:
@@ -3061,7 +3159,7 @@ if page == "Scenarios":
                 <div class="result-summary">
                   <span class="summary-pill success">Incident active</span>
                   <span class="summary-pill">Event <strong>{html.escape(str(incident['event_type']))}</strong></span>
-                  <span class="summary-pill">Initial Plan <strong>{html.escape(str(incident['initial_response_plan']))}</strong></span>
+                  <span class="summary-pill">{'Current Plan' if is_operations else 'Initial Plan'} <strong>{html.escape(str(incident.get('current_response_plan', incident['initial_response_plan'])))}</strong></span>
                   <span class="summary-pill"><strong>{html.escape(condition_label(incident['condition_id'], incident['condition_name']) if is_operations else 'Condition ' + str(incident['condition_id']))}</strong></span>
                   <span class="summary-pill">Alarm Level <strong>{int(incident['current_alarm_level'])}</strong></span>
                   <span class="summary-pill">Units <strong>{len(ordered_assignments)}</strong></span>
@@ -3163,6 +3261,12 @@ if page == "Scenarios":
                     if str(kind).startswith("Nested from"):
                         continue
                     history_rows.append({"Sequence": idx, "Action": "Supplemental response" if is_operations and kind == "Ad Hoc" else kind, "Response Plan": ops_supplemental_descriptions.get(plan_name, plan_name) if is_operations else plan_name})
+                if is_operations and state.incident_history:
+                    history_rows = [dict(Sequence=i, **entry) for i, entry in enumerate(state.incident_history, 1)]
+                    for entry in history_rows:
+                        if entry["Action"] == "Ad Hoc":
+                            entry["Action"] = "Supplemental response"
+                        entry["Response Plan"] = ops_supplemental_descriptions.get(entry["Response Plan"], entry["Response Plan"])
                 st.dataframe(pd.DataFrame(history_rows), hide_index=True, use_container_width=True)
 
     st.caption(

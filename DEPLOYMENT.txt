@@ -1,9 +1,7 @@
-CADence v0.14.0 — Operations scenario refinement
+CADence v0.14.1 — Operations incident lifecycle and compact workflows
 
-Extract the ZIP and commit all extracted files and folders to the root of the existing repository. app.py must be at repository root. Replace older files, including requirements.txt, cad_operations.py and operations_supplemental_plans.csv. The root-level datasets take precedence over data/ fallback copies. Do not upload the ZIP itself.
+Extract the ZIP and commit ALL extracted files and folders to the root of your existing repository. app.py must be at repository root. Replace old files including cad_engine.py, cad_operations.py, cad_response_plans.py, engine.py, response_plans.py and app.py. Do not upload the ZIP itself. The root datasets take precedence over the nested data/ fallback copies. The dependency list is unchanged. Reboot the Streamlit app after committing if necessary.
 
-The new Graphviz dependency is listed in requirements.txt. Streamlit Cloud will install it during redeployment. If the old app is still cached, reboot the app after the GitHub commit.
+Smoke test: Operations > Run Scenario > ARES or ACOM > Manual Time > select engines, trucks, rescue, medic, ambulance, supervisors, BC and safety units > Run Initial Dispatch. In Change Event Type / Balance select FHOU, then Change Event Type & Balance. Confirm existing units remain and the additional recommendations and alarms are visible. Test removal and restoration; test Add 1 Paramedic with and without an eligible unassigned ALS/EMS/AFR/medic unit. Test Add 1 Bariatric Unit with BU421 available. Test compact and full-size workflow views. Reset the incident before running a new initial dispatch.
 
-Smoke test: Operations > Run Scenario > ALPHA > Manual Time > Show associated response plan > Run Initial Dispatch. Then test supplemental response Add 1 Engine with an available unassigned engine. To test alarms, use FHOU with appropriate units, run the initial dispatch, select a higher alarm and add it. Confirm the existing units remain and the alarm level advances. Admin Studio retains the existing configuration views.
-
-The workspace selector is not authentication. Restrict access to actual CAD configuration; use as a simulation tool, not live dispatch.
+Manual balance is a simulation preview; the exact CAD balance flag behavior is not yet validated. No live CAD connection. Workspace selector is not authentication. Restrict access to imported CAD data.

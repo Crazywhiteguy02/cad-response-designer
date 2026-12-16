@@ -45,6 +45,8 @@ class SimulationState:
     assignments: list[Assignment] = field(default_factory=list)
     trace: list[str] = field(default_factory=list)
     applied_plans: list[tuple[str, str]] = field(default_factory=list)
+    excluded_units: set[str] = field(default_factory=set)
+    incident_history: list[dict] = field(default_factory=list)
 
     @property
     def consumed_units(self) -> set[str]:
@@ -563,37 +565,54 @@ def _preview_requirement_additions(
     multiplier: int = 1,
     max_time_minutes: float | None = None,
     incident_beat: str = "",
-) -> tuple[list[tuple[ScenarioUnit, list[str]]], list[str]]:
+    force_new_capability: bool = False,
+    balance_pool: set[str] | None = None,
+    balance_claimed: set[str] | None = None,
+) -> tuple[list[tuple[ScenarioUnit, list[str]]], list[str], list[str]]:
+    """Preview a group without mutating incident state or its balance ledger."""
     req = REQUIREMENTS.get(req_name)
     if req is None:
         raise UnsupportedConfigurationError(f"Requirement {req_name} is not present in the imported DEFINE REQUIREMENT table.")
-
     unit_by_id = {u.unit_id: u for u in units}
     selected = _selected_units(state, unit_by_id)
-    reserved = set(state.consumed_units)
+    reserved = set(state.consumed_units) | state.excluded_units
+    reusable = (balance_pool or set()) - (balance_claimed or set()) - state.excluded_units
     additions: list[tuple[ScenarioUnit, list[str]]] = []
+    credited: list[str] = []
     detail: list[str] = []
 
     for line in req.lines or ():
         needed = max(1, line.quantity * max(1, multiplier))
-        satisfied, existing_detail = _line_satisfied_by_existing(
-            line, needed, selected, incident_beat=incident_beat
-        )
-        # Existing response slots can satisfy a pure equipment/skill capability
-        # requirement without consuming the same physical unit in another slot.
+        satisfied, existing_detail = _line_satisfied_by_existing(line, needed, selected, incident_beat=incident_beat)
         pure_capability = bool(line.equipment or line.skills) and not (
             line.unit_type or line.unit_id or line.station or line.attributes
         )
-        if satisfied and pure_capability:
+        if satisfied and pure_capability and not force_new_capability:
             detail.append(f"line {line.line_number} already satisfied: {existing_detail}")
             continue
 
-        # Response/resource slots are exclusive. Existing incident units may
-        # satisfy conditions and pure equipment/skill capability checks, but a
-        # previously consumed physical unit cannot fill a new non-capability
-        # response slot a second time.
+        # In a balance execution, credit previously dispatched units at most
+        # once for an exclusive slot in the new plan. Do not re-dispatch them
+        # or apply a travel-time cutoff to resources already at the incident.
+        # A different balance execution starts a fresh ledger for the new plan.
         remaining = needed
-
+        if balance_pool is not None and not pure_capability:
+            matches = []
+            for unit in selected:
+                if unit.unit_id not in reusable or unit.unit_id in credited:
+                    continue
+                ok, _ = _unit_matches_line(unit, line, incident_beat=incident_beat)
+                if ok:
+                    # Prefer a unit originally selected for this requirement;
+                    # otherwise use a deterministic time/ID tie break.
+                    exact = any(a.unit_id == unit.unit_id and a.requirement == req_name for a in state.assignments)
+                    matches.append((not exact, _ordering_value(unit), unit.unit_id))
+            matches.sort()
+            for _, _, uid in matches[:remaining]:
+                credited.append(uid)
+                remaining -= 1
+            if credited:
+                detail.append(f"line {line.line_number}: retained incident unit(s) credited")
         for _ in range(remaining):
             candidates = []
             for unit in units:
@@ -607,7 +626,7 @@ def _preview_requirement_additions(
                 if ok:
                     candidates.append((_ordering_value(unit), unit.unit_id, unit, reasons))
             if not candidates:
-                return [], detail + [f"line {line.line_number}: no eligible unconsumed unit"]
+                return [], detail + [f"line {line.line_number}: no eligible unconsumed unit"], []
             candidates.sort(key=lambda x: (x[0], x[1]))
             _, _, chosen, reasons = candidates[0]
             additions.append((chosen, reasons))
@@ -615,8 +634,44 @@ def _preview_requirement_additions(
             selected.append(chosen)
         detail.append(f"line {line.line_number}: selected {remaining} new unit(s)")
 
-    return additions, detail
+    return additions, detail, credited
 
+
+def remove_incident_units(state: SimulationState, unit_ids, *, return_to_pool: bool = False) -> list[str]:
+    """Remove assignments and their incident capability; optionally allow later selection."""
+    removed = sorted(set(unit_ids) & state.consumed_units)
+    if not removed:
+        return []
+    state.assignments[:] = [a for a in state.assignments if a.unit_id not in removed]
+    if return_to_pool:
+        state.excluded_units.difference_update(removed)
+    else:
+        state.excluded_units.update(removed)
+    note = f"Removed {', '.join(removed)}; {'returned to candidate pool' if return_to_pool else 'excluded from further recommendations'}"
+    state.trace.append(note)
+    state.incident_history.append({"Action": "Remove units", "Response Plan": "", "Details": note})
+    return removed
+
+
+def restore_incident_units(state: SimulationState, unit_ids) -> list[str]:
+    restored = sorted(set(unit_ids) & state.excluded_units)
+    if restored:
+        state.excluded_units.difference_update(restored)
+        note = f"Returned {', '.join(restored)} to the available candidate pool; not dispatched."
+        state.trace.append(note)
+        state.incident_history.append({"Action": "Restore availability", "Response Plan": "", "Details": note})
+    return restored
+
+
+def balance_response_plan(plan_name: str, units: list[ScenarioUnit], state: SimulationState, *, incident_beat: str = "") -> SimulationState:
+    """Manual simulated balance, not an asserted implementation of Hexagon's balance flag.
+
+    Keep all assigned resources; reuse each for at most one exclusive slot in
+    the newly evaluated graph. Add resources only for unmet groups. Conditions
+    and pure capabilities retain their normal incident-wide semantics.
+    """
+    return simulate_response_plan(plan_name, units, state=state, source_kind="Balance", incident_beat=incident_beat,
+                                  _balance_pool=set(state.consumed_units), _balance_claimed=set())
 
 def simulate_response_plan(
     plan_name: str,
@@ -627,6 +682,9 @@ def simulate_response_plan(
     incident_beat: str = "",
     _stack: tuple[str, ...] = (),
     _batch_id: int | None = None,
+    _balance_pool: set[str] | None = None,
+    _balance_claimed: set[str] | None = None,
+    _force_new_capability: bool = False,
 ) -> SimulationState:
     """Execute an imported CAD response-plan graph against the current incident state.
 
@@ -644,6 +702,12 @@ def simulate_response_plan(
         state = SimulationState()
     if _batch_id is None:
         _batch_id = max((getattr(a, "batch_id", 0) for a in state.assignments), default=-1) + 1
+    before_units = set(state.consumed_units)
+    # Explicit supplemental paramedic requests must add a resource, not merely
+    # credit AFR equipment already present. The CAD-defined alternatives and
+    # timing remain unchanged. Initial plans keep their existing semantics.
+    if source_kind == "Ad Hoc" and plan_name.upper() in {"FD-APP_1ALS_PROVIDER", "FD-APP_1PARAMEDIC"}:
+        _force_new_capability = True
     state.applied_plans.append((source_kind, plan_name))
     state.trace.append(f"=== {source_kind.upper()} PLAN {plan_name} ===")
 
@@ -672,6 +736,7 @@ def simulate_response_plan(
                 simulate_response_plan(
                     item.plan_ref, units, state=state, source_kind=f"Nested from {plan_name}",
                     incident_beat=incident_beat, _stack=_stack + (plan_name,), _batch_id=_batch_id,
+                    _balance_pool=_balance_pool, _balance_claimed=_balance_claimed, _force_new_capability=_force_new_capability,
                 )
             current = item.next_item_id
             continue
@@ -696,24 +761,31 @@ def simulate_response_plan(
             previews = []
             for alt in item.alternatives:
                 try:
-                    additions, detail = _preview_requirement_additions(
+                    additions, detail, credited = _preview_requirement_additions(
                         alt.requirement, units, state, multiplier=alt.quantity,
                         max_time_minutes=alt.max_route if alt.max_route and alt.max_route > 0 else None,
-                        incident_beat=incident_beat,
+                        incident_beat=incident_beat, force_new_capability=_force_new_capability,
+                        balance_pool=_balance_pool, balance_claimed=_balance_claimed,
                     )
                 except UnsupportedConfigurationError:
                     raise
-                if additions or any("already satisfied" in d for d in detail):
+                if additions or credited or any("already satisfied" in d for d in detail):
                     first_score = min((_ordering_value(u) for u, _ in additions), default=-1.0)
-                    previews.append((first_score, alt.order, alt, additions, detail))
+                    # Balance prefers fulfilling a group with fewer new units;
+                    # normal dispatch keeps its original time/order ranking.
+                    new_count = len(additions) if _balance_pool is not None else 0
+                    previews.append((new_count, first_score, alt.order, alt, additions, detail, credited))
 
             if not previews:
                 state.trace.append("REQUIREMENT GROUP FAILED — no eligible alternative")
                 current = item.failure_item_id
                 continue
 
-            previews.sort(key=lambda x: (x[0], x[1]))
-            _, _, chosen_alt, additions, detail = previews[0]
+            previews.sort(key=lambda x: (x[0], x[1], x[2]))
+            _, _, _, chosen_alt, additions, detail, credited = previews[0]
+            if credited and _balance_claimed is not None:
+                _balance_claimed.update(credited)
+                state.trace.append(f"BALANCE retained {', '.join(credited)} for {chosen_alt.requirement} (item {item.item_id})")
             if additions:
                 for unit, reasons in additions:
                     state.assignments.append(
@@ -728,7 +800,7 @@ def simulate_response_plan(
                         f"GROUP selected {unit.unit_id} via {chosen_alt.requirement} — "
                         + "; ".join(reasons) + _routing_trace(unit)
                     )
-            else:
+            elif not credited:
                 state.trace.append(
                     f"GROUP {chosen_alt.requirement} satisfied by existing incident capability — "
                     + "; ".join(detail)
@@ -741,4 +813,10 @@ def simulate_response_plan(
         )
 
     state.trace.append(f"=== END {plan_name} ===")
+    if not _stack:
+        added = sorted(state.consumed_units - before_units)
+        note = f"Added: {', '.join(added)}" if added else "No new units recommended."
+        if _balance_claimed is not None:
+            note = f"Retained {len(before_units)}; credited {len(_balance_claimed)} to exclusive slots. " + note
+        state.incident_history.append({"Action": source_kind, "Response Plan": plan_name, "Details": note})
     return state

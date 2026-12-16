@@ -5,10 +5,33 @@ from pathlib import Path
 from functools import lru_cache
 import pandas as pd
 
-DATA_DIR = Path(__file__).resolve().parent / "data"
-ITEMS_FILE = DATA_DIR / "cad_response_plan_items.csv.gz"
-META_FILE = DATA_DIR / "cad_response_plan_meta.csv"
-ALARM_FILE = DATA_DIR / "event_alarm_levels.csv"
+BASE_DIR = Path(__file__).resolve().parent
+DATA_DIR = BASE_DIR / "data"
+
+
+def _data_file(name: str) -> Path:
+    """Resolve packaged data from repository root first, then /data.
+
+    The root fallback makes Streamlit/GitHub deployments resilient when a web
+    upload preserves top-level files but misses a nested data folder.
+    """
+    # v0.12 deployment data is duplicated at repository root. Prefer the
+    # root copy so a stale nested data/ file from an older GitHub upload
+    # cannot override the current release dataset.
+    primary = BASE_DIR / name
+    if primary.exists():
+        return primary
+    fallback = DATA_DIR / name
+    if fallback.exists():
+        return fallback
+    raise FileNotFoundError(
+        f"CADence data file '{name}' is missing. Upload the complete deployment "
+        "package, including the data folder or the root fallback copy."
+    )
+
+ITEMS_FILE = _data_file("cad_response_plan_items.csv.gz")
+META_FILE = _data_file("cad_response_plan_meta.csv")
+ALARM_FILE = _data_file("event_alarm_levels.csv")
 
 ITEM_TYPE_NAMES = {
     0: "Connector / no-action",
@@ -99,6 +122,7 @@ class ResponsePlan:
     resp_type: int
     is_ad_hoc: bool
     items: dict[int, PlanItem]
+    is_balance_enabled: int | None = None
 
 
 @lru_cache(maxsize=1)
@@ -197,7 +221,8 @@ def get_response_plan(name: str, items_df: pd.DataFrame | None = None, meta_df: 
             unit_statuses=str(first.get("unit_statuses", "")).strip(),
         )
 
-    return ResponsePlan(name=str(name), resp_type=resp_type, is_ad_hoc=is_ad_hoc, items=items)
+    return ResponsePlan(name=str(name), resp_type=resp_type, is_ad_hoc=is_ad_hoc, items=items,
+                        is_balance_enabled=_int(view.iloc[0].get("is_balance_enabled", ""), None))
 
 
 def plan_flow_rows(name: str, items_df: pd.DataFrame | None = None, meta_df: pd.DataFrame | None = None) -> list[dict]:
