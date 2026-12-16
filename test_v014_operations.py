@@ -85,9 +85,9 @@ def test_supplemental_labels_are_exactly_curated_and_eligible():
     descriptions = load_supplemental_descriptions()
     plans = supplemental_options(load_response_plan_meta(), descriptions)
     assert len(descriptions) == 82
-    assert len(plans) == 81
+    assert len(plans) == 82
     assert descriptions['FD-APP_1E'] == 'Add 1 Engine'
-    assert 'FD-APP_1BU' in descriptions and 'FD-APP_1BU' not in plans
+    assert 'FD-APP_1BU' in descriptions and 'FD-APP_1BU' in plans
     assert 'PD_1PATROL' not in plans
 
 
