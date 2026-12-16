@@ -672,3 +672,13 @@ keeps the normal `data/` directory and also includes root-level fallback copies
 of every runtime dataset. Versioned CADence loaders resolve `/data` first and
 then the repository root. This prevents a missing nested data file from causing
 an import-time crash such as `attribute_dictionary.csv` not found.
+
+
+## v0.12.0.2 — stale-data precedence and Units page hotfix
+
+- Runtime loaders now prefer the v0.12 root-level datasets before nested `data/` copies.
+- Fixes the Units & Resources KeyError when a legacy catalog remains in `data/`.
+- Dashboard coordinate readiness now reports all 196 active stations as loaded and keeps
+  Station 627 visible as a separate validation-review flag.
+- Additional alarms remain labeled `Configured` because the current alarm-level dataset was
+  transcribed from the supplied CADDBM configuration screenshots rather than a raw CAD export.

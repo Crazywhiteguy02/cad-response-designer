@@ -1,8 +1,7 @@
-CADence v0.12.0.1
+CADence v0.12.0.2
 
-Deployment hotfix for Streamlit/GitHub data-file resolution.
+Hotfix for stale nested data precedence, Units & Resources display robustness, and
+regional-coordinate dashboard status.
 
-Recommended: replace the repository contents with everything in this package.
-The package contains both the normal data/ folder and root-level fallback copies
-of runtime CSV/GZIP datasets. Do not upload the ZIP as a single file; extract it
-and upload/commit its contents.
+Extract the ZIP and replace all repository contents. Root-level v0.12 datasets are
+authoritative for this release; matching copies remain in data/ for compatibility.

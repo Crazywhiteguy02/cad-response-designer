@@ -46,7 +46,7 @@ from cad_routing import (
 )
 
 st.set_page_config(
-    page_title="CADence v0.12.0.1",
+    page_title="CADence v0.12.0.2",
     page_icon="C",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -1111,7 +1111,7 @@ with st.sidebar:
         key="cadence_page_v090",
     )
     st.markdown(
-        '<div style="margin-top:1rem;color:rgba(255,255,255,.38);font-size:.68rem;">CADence v0.12.0.1</div>',
+        '<div style="margin-top:1rem;color:rgba(255,255,255,.38);font-size:.68rem;">CADence v0.12.0.2</div>',
         unsafe_allow_html=True,
     )
 
@@ -1861,14 +1861,12 @@ if page == "Dashboard":
             unsafe_allow_html=True,
         )
 
-    coordinate_status = (
-        "Ready"
-        if stored_coordinate_count == active_station_count and review_station_count == 0
-        else "Review"
-        if stored_coordinate_count == active_station_count
-        else "In progress"
-    )
-    coordinate_class = "status-ready" if coordinate_status == "Ready" else "status-progress"
+    if stored_coordinate_count == active_station_count:
+        coordinate_status = "Ready" if review_station_count == 0 else f"Ready · {review_station_count} review"
+        coordinate_class = "status-ready" if review_station_count == 0 else "status-reference"
+    else:
+        coordinate_status = "In progress"
+        coordinate_class = "status-progress"
 
     st.markdown(
         f"""
@@ -1896,7 +1894,7 @@ if page == "Dashboard":
               </div>
               <div class="health-row">
                 <div class="health-name">Regional station coordinates</div>
-                <div class="health-detail">{stored_coordinate_count:,} of {active_station_count:,} active stations have permanent CAD-derived coordinates; {review_station_count:,} station(s) are flagged for coordinate review.</div>
+                <div class="health-detail">{stored_coordinate_count:,} of {active_station_count:,} active stations have permanent CAD-derived coordinates. {review_station_count:,} station coordinate record(s) remain flagged for validation review.</div>
                 <div><span class="{coordinate_class}">{coordinate_status}</span></div>
               </div>
             </div>
@@ -2090,6 +2088,25 @@ if page == "Units & Resources":
             view = view[mask]
         if selected_type != "All":
             view = view[view["unit_type"] == selected_type]
+
+        # Defensive schema normalization: a mixed/stale deployment should not
+        # crash this page because an older catalog lacks a newer display field.
+        unit_display_defaults = {
+            "unit_id": "",
+            "unit_type": "",
+            "beat": "",
+            "station_id": "",
+            "default_attributes": "",
+            "vehicle_id": "",
+            "vehicle_delay_seconds": 0,
+            "default_m_skill": 0,
+            "default_equipment": "",
+            "typical_als_equipment": "",
+            "unresolved_attribute_mask": "",
+        }
+        for source_col, default_value in unit_display_defaults.items():
+            if source_col not in view.columns:
+                view[source_col] = default_value
 
         display = view.rename(columns={
             "unit_id": "Unit ID",

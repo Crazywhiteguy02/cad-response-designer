@@ -12,15 +12,18 @@ DATA_DIR = BASE_DIR / "data"
 
 
 def _data_file(name: str) -> Path:
-    """Resolve packaged data from /data first, then repository root.
+    """Resolve packaged data from repository root first, then /data.
 
     The root fallback makes Streamlit/GitHub deployments resilient when a web
     upload preserves top-level files but misses a nested data folder.
     """
-    primary = DATA_DIR / name
+    # v0.12 deployment data is duplicated at repository root. Prefer the
+    # root copy so a stale nested data/ file from an older GitHub upload
+    # cannot override the current release dataset.
+    primary = BASE_DIR / name
     if primary.exists():
         return primary
-    fallback = BASE_DIR / name
+    fallback = DATA_DIR / name
     if fallback.exists():
         return fallback
     raise FileNotFoundError(
