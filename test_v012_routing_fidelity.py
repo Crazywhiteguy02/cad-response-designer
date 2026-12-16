@@ -8,7 +8,7 @@ import pandas as pd
 
 from cad_attributes import decode_attribute_mask, load_attribute_dictionary
 from cad_catalog import load_catalog
-from cad_engine import ScenarioUnit, SimulationState, choose_for_requirement
+from cad_engine_v0141 import ScenarioUnit, SimulationState, choose_for_requirement
 from cad_requirements import REQUIREMENTS
 from cad_routing import load_station_crosswalk
 

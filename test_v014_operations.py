@@ -1,10 +1,10 @@
 """Operations-specific tests: actual imported CAD data, workflow and widget wiring."""
 import pandas as pd
 import pytest
-from cad_operations import (AREA_LABEL, OPS_UNIT_COLUMNS, condition_label, field_unit_frame,
+from cad_operations_v0141 import (AREA_LABEL, OPS_UNIT_COLUMNS, condition_label, field_unit_frame,
     merge_field_unit_edits, load_supplemental_descriptions, supplemental_options,
     alarm_chain, workflow_dot)
-from cad_response_plans import (load_response_plan_meta, load_alarm_levels, get_response_plan)
+from cad_response_plans_v0141 import (load_response_plan_meta, load_alarm_levels, get_response_plan)
 from test_v013_workspaces import WidgetShim, run_app
 
 

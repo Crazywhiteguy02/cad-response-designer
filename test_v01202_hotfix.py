@@ -47,7 +47,7 @@ def test_all_data_resolvers_prefer_root_over_nested_data():
         "cad_catalog.py",
         "cad_event_config.py",
         "cad_requirements.py",
-        "cad_response_plans.py",
+        "cad_response_plans_v0141.py",
         "cad_routing.py",
     ]:
         text = (ROOT / module_name).read_text(encoding="utf-8")
