@@ -3,10 +3,10 @@ from dataclasses import dataclass, field
 from typing import Iterable
 import pandas as pd
 
-from requirements import REQUIREMENTS, Requirement, RequirementLine
-from alpha_plan import ALPHA_STEPS, PlanStep
-from response_plans import get_response_plan
-from catalog import attributes_from_text, equipment_from_text
+from cad_requirements import REQUIREMENTS, Requirement, RequirementLine
+from cad_alpha_plan import ALPHA_STEPS, PlanStep
+from cad_response_plans import get_response_plan
+from cad_catalog import attributes_from_text, equipment_from_text
 
 
 @dataclass
@@ -22,6 +22,10 @@ class ScenarioUnit:
     routing_mode: str = "manual"
     route_distance_miles: float | None = None
     route_time_seconds: float | None = None
+    vehicle_id: str = ""
+    vehicle_delay_seconds: float = 0.0
+    driveway_delay_seconds: float = 0.0
+    effective_route_time_seconds: float | None = None
 
 
 @dataclass
@@ -95,6 +99,13 @@ def scenario_units_from_frame(frame: pd.DataFrame) -> list[ScenarioUnit]:
                     None if pd.isna(r.get("Route Time Seconds", None))
                     else float(r.get("Route Time Seconds"))
                 ),
+                vehicle_id=str(r.get("Vehicle ID", "") or ""),
+                vehicle_delay_seconds=float(r.get("Vehicle Delay Seconds", r.get("Vehicle Delay (sec)", 0)) or 0),
+                driveway_delay_seconds=float(r.get("Driveway Delay Seconds", 0) or 0),
+                effective_route_time_seconds=(
+                    None if pd.isna(r.get("Effective Route Time Seconds", None))
+                    else float(r.get("Effective Route Time Seconds"))
+                ),
             )
         )
     return units
@@ -157,31 +168,53 @@ def selected_satisfies(req: Requirement, selected: list[ScenarioUnit]) -> tuple[
 def _route_ready(unit: ScenarioUnit) -> bool:
     if unit.routing_mode != "osm":
         return True
+    # effective_route_time_seconds was added in v0.12. Older callers that
+    # provide network time only remain valid because _effective_seconds()
+    # derives the effective value from the configured penalties.
     return unit.route_distance_miles is not None and unit.route_time_seconds is not None
+
+
+def _effective_seconds(unit: ScenarioUnit) -> float | None:
+    if unit.effective_route_time_seconds is not None:
+        return unit.effective_route_time_seconds
+    if unit.route_time_seconds is not None:
+        return unit.route_time_seconds + unit.vehicle_delay_seconds + unit.driveway_delay_seconds
+    return None
 
 
 def _time_for_limit_minutes(unit: ScenarioUnit) -> float:
     # CAD ALPHA "Max Distance 10" is operationally a 10-minute threshold.
-    # In OSM mode, use calculated network travel time. In manual mode, use
-    # the user-entered test time in minutes.
-    if unit.routing_mode == "osm" and unit.route_time_seconds is not None:
-        return unit.route_time_seconds / 60.0
+    # CAD includes configured vehicle and driveway penalties in recommendation
+    # time, so OSM mode uses the effective time rather than raw network time.
+    if unit.routing_mode == "osm":
+        effective = _effective_seconds(unit)
+        if effective is not None:
+            return effective / 60.0
     return unit.test_time_minutes
 
 
 def _ordering_value(unit: ScenarioUnit) -> float:
-    # Candidate selection uses travel time. OSM mode uses calculated seconds;
-    # manual mode uses the entered test time.
-    if unit.routing_mode == "osm" and unit.route_time_seconds is not None:
-        return unit.route_time_seconds
+    # Candidate selection follows CAD effective recommendation time in OSM mode.
+    if unit.routing_mode == "osm":
+        effective = _effective_seconds(unit)
+        if effective is not None:
+            return effective
     return unit.test_time_minutes * 60.0
 
 
 def _routing_trace(unit: ScenarioUnit) -> str:
     if unit.routing_mode == "osm" and unit.route_distance_miles is not None and unit.route_time_seconds is not None:
-        total = int(round(unit.route_time_seconds))
-        minutes, seconds = divmod(total, 60)
-        return f" | route={unit.route_distance_miles:.2f} mi, eta={minutes}:{seconds:02d}"
+        network_total = int(round(unit.route_time_seconds))
+        nm, ns = divmod(network_total, 60)
+        effective = _effective_seconds(unit) or unit.route_time_seconds
+        effective_total = int(round(effective))
+        em, es = divmod(effective_total, 60)
+        return (
+            f" | route={unit.route_distance_miles:.2f} mi, network={nm}:{ns:02d}, "
+            f"vehicle delay={int(round(unit.vehicle_delay_seconds))}s, "
+            f"driveway delay={int(round(unit.driveway_delay_seconds))}s, "
+            f"effective={em}:{es:02d}"
+        )
     return f" | test time={unit.test_time_minutes:.2f} min"
 
 

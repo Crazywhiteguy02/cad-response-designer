@@ -10,6 +10,16 @@ def load_catalog() -> pd.DataFrame:
     df["default_m_skill"] = pd.to_numeric(df["default_m_skill"], errors="coerce").fillna(0).astype(int)
     if "default_equipment" not in df.columns:
         df["default_equipment"] = ""
+    if "vehicle_id" not in df.columns:
+        df["vehicle_id"] = ""
+    if "vehicle_delay_seconds" not in df.columns:
+        df["vehicle_delay_seconds"] = "0"
+    df["vehicle_delay_seconds"] = pd.to_numeric(
+        df["vehicle_delay_seconds"], errors="coerce"
+    ).fillna(0).astype(int)
+    for col in ("vehicle_delay_source", "raw_attribute_mask", "unresolved_attribute_mask"):
+        if col not in df.columns:
+            df[col] = ""
     return df
 
 

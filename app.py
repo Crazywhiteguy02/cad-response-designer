@@ -8,6 +8,7 @@ import pydeck as pdk
 import streamlit as st
 
 from cad_catalog import load_catalog
+from cad_attributes import load_attribute_dictionary
 from cad_requirements import REQUIREMENTS, load_requirement_source
 from cad_response_plans import (
     load_response_plan_items,
@@ -41,10 +42,11 @@ from cad_routing import (
     route_geometry,
     format_duration,
     RoutingError,
+    GeoPoint,
 )
 
 st.set_page_config(
-    page_title="CADence v0.10.0.1",
+    page_title="CADence v0.12.0",
     page_icon="C",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -852,9 +854,161 @@ st.markdown(
     .quick-title { color:#011340; font-size:.78rem; font-weight:800; }
     .quick-copy { color:#718096; font-size:.68rem; margin-top:.25rem; line-height:1.4; }
 
+    .dashboard-section-title {
+        color: #011340;
+        font-size: .88rem;
+        font-weight: 820;
+        margin: .05rem 0 .5rem 0;
+    }
+
+    .dashboard-section-copy {
+        color: #718096;
+        font-size: .7rem;
+        line-height: 1.45;
+        margin: -.25rem 0 .65rem 0;
+    }
+
+    .dashboard-two-col {
+        display: grid;
+        grid-template-columns: minmax(0, 1.25fr) minmax(0, .75fr);
+        gap: .8rem;
+        align-items: stretch;
+        margin-bottom: .8rem;
+    }
+
+    .health-list {
+        display: grid;
+        gap: .42rem;
+    }
+
+    .health-row {
+        display: grid;
+        grid-template-columns: minmax(130px, .9fr) minmax(150px, 1.2fr) auto;
+        gap: .65rem;
+        align-items: center;
+        padding: .62rem .68rem;
+        border: 1px solid rgba(192,192,194,.30);
+        background: #FBFCFE;
+        border-radius: 11px;
+    }
+
+    .health-name {
+        color: #24262A;
+        font-size: .7rem;
+        font-weight: 760;
+    }
+
+    .health-detail {
+        color: #718096;
+        font-size: .66rem;
+        line-height: 1.35;
+    }
+
+    .status-ready, .status-progress, .status-reference {
+        display: inline-block;
+        white-space: nowrap;
+        padding: .18rem .45rem;
+        border-radius: 999px;
+        font-size: .61rem;
+        font-weight: 820;
+    }
+
+    .status-ready {
+        color: #236148;
+        background: #E8F5EF;
+    }
+
+    .status-progress {
+        color: #8A5B00;
+        background: #FFF4D6;
+    }
+
+    .status-reference {
+        color: #0162E8;
+        background: #EEF5FF;
+    }
+
+    .condition-card {
+        position: relative;
+        min-height: 92px;
+        padding: .78rem .8rem .75rem .92rem;
+        border-radius: 13px;
+        background: #FBFCFE;
+        border: 1px solid rgba(192,192,194,.34);
+        overflow: hidden;
+    }
+
+    .condition-card::before {
+        content: "";
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: 4px;
+        background: #0162E8;
+    }
+
+    .condition-number {
+        color: #0162E8;
+        font-size: .62rem;
+        font-weight: 850;
+        text-transform: uppercase;
+        letter-spacing: .04em;
+    }
+
+    .condition-name {
+        color: #011340;
+        font-size: .78rem;
+        font-weight: 820;
+        margin-top: .17rem;
+    }
+
+    .condition-copy {
+        color: #718096;
+        font-size: .64rem;
+        line-height: 1.35;
+        margin-top: .22rem;
+    }
+
+    .search-results {
+        display: grid;
+        gap: .4rem;
+    }
+
+    .search-result-row {
+        display: grid;
+        grid-template-columns: 92px minmax(120px, .75fr) minmax(160px, 1.35fr);
+        gap: .7rem;
+        align-items: center;
+        padding: .56rem .64rem;
+        border-bottom: 1px solid rgba(192,192,194,.24);
+    }
+
+    .search-result-row:last-child { border-bottom: 0; }
+
+    .search-kind {
+        color: #0162E8;
+        font-size: .61rem;
+        font-weight: 830;
+        text-transform: uppercase;
+        letter-spacing: .035em;
+    }
+
+    .search-name {
+        color: #011340;
+        font-size: .7rem;
+        font-weight: 800;
+    }
+
+    .search-context {
+        color: #718096;
+        font-size: .65rem;
+        line-height: 1.35;
+    }
+
+
     @media (max-width: 1050px) {
         .dashboard-kpis { grid-template-columns: repeat(2,minmax(0,1fr)); }
         .quick-grid { grid-template-columns: 1fr; }
+        .dashboard-two-col { grid-template-columns: 1fr; }
     }
 
     @media (max-width: 768px) {
@@ -865,6 +1019,8 @@ st.markdown(
         .dashboard-kpis { grid-template-columns: 1fr 1fr; }
         .top-user-name { display:none; }
         .workspace-title { font-size:1.45rem; }
+        .health-row { grid-template-columns: 1fr; gap: .22rem; }
+        .search-result-row { grid-template-columns: 1fr; gap: .18rem; }
     }
 
     </style>
@@ -874,6 +1030,7 @@ st.markdown(
 
 
 catalog = load_catalog()
+attribute_dictionary = load_attribute_dictionary()
 stations = load_station_crosswalk()
 event_plan_map = load_event_plan_map()
 response_plan_items = load_response_plan_items()
@@ -909,37 +1066,7 @@ EQUIPMENT_OPTIONS = [
     "WINCH",
 ]
 
-ATTRIBUTE_OPTIONS = [
-    "FOAM",
-    "RESCUE",
-    "HAZMAT",
-    "ENGINE",
-    "TROT",
-    "CITY",
-    "COUNTY",
-    "OJ",
-    "AR-AFFF",
-    "AFFF",
-    "ARFF",
-    "FOAM-INDUSTRIAL",
-    "TRANSPORT",
-    "FDU",
-    "ALS FIRST RESP",
-    "BLOODHOUND",
-    "TRUCK",
-    "MEDIC",
-    "AMBULANCE",
-    "HEAVY",
-    "FIRE UNITS",
-    "AUTO ARRIVE",
-    "AVL EQUIPPED",
-    "AR-FOAM",
-    "FOAM SUPPORT",
-    "BALLISTIC",
-    "COMMAND BC",
-    "EXTRICATION",
-    "CHASE CAR",
-]
+ATTRIBUTE_OPTIONS = sorted(set(['FOAM', 'RESCUE', 'HAZMAT', 'ENGINE', 'TROT', 'CITY', 'COUNTY', 'OJ', 'AR-AFFF', 'AFFF', 'ARFF', 'FOAM-INDUSTRIAL', 'TRANSPORT', 'FDU', 'ALS FIRST RESP', 'BLOODHOUND', 'TRUCK', 'MEDIC', 'AMBULANCE', 'HEAVY', 'FIRE UNITS', 'AUTO ARRIVE', 'AVL EQUIPPED', 'AR-FOAM', 'FOAM SUPPORT', 'BALLISTIC', 'COMMAND BC', 'EXTRICATION', 'CHASE CAR'] + attribute_dictionary["attribute_name"].astype(str).tolist()))
 
 default_units = [
     "M421", "A421", "E426", "E435", "TT425M", "ALS401",
@@ -984,7 +1111,7 @@ with st.sidebar:
         key="cadence_page_v090",
     )
     st.markdown(
-        '<div style="margin-top:1rem;color:rgba(255,255,255,.38);font-size:.68rem;">CADence v0.10.0.1</div>',
+        '<div style="margin-top:1rem;color:rgba(255,255,255,.38);font-size:.68rem;">CADence v0.12.0</div>',
         unsafe_allow_html=True,
     )
 
@@ -1070,7 +1197,6 @@ def _cached_geocode(query: str):
 
 @st.cache_data(ttl=15 * 60, show_spinner=False)
 def _cached_route_table(origin_payload, destination_payload):
-    from routing import GeoPoint
     origins = [GeoPoint(lat=float(x[0]), lon=float(x[1]), label=str(x[2])) for x in origin_payload]
     destination = GeoPoint(
         lat=float(destination_payload[0]),
@@ -1089,7 +1215,6 @@ def _cached_route_table(origin_payload, destination_payload):
 
 @st.cache_data(ttl=15 * 60, show_spinner=False)
 def _cached_route_geometry(origin_payload, destination_payload):
-    from routing import GeoPoint
     origin = GeoPoint(
         lat=float(origin_payload[0]),
         lon=float(origin_payload[1]),
@@ -1160,12 +1285,16 @@ def _filter_route_rows_for_map(
 
 
 def _point_from_cached(payload):
-    from routing import GeoPoint
     return GeoPoint(lat=float(payload["lat"]), lon=float(payload["lon"]), label=str(payload["label"]))
 
 
 def _routing_dataframe(edited: pd.DataFrame, incident_point):
-    """Resolve station origins, calculate metrics, and retrieve actual route geometry."""
+    """Calculate road-network metrics and CAD-equivalent effective times.
+
+    Station origins are permanent CAD-derived coordinates. Normal scenario runs
+    never geocode station addresses. Effective recommendation time is:
+    network travel time + vehicle delay + station driveway delay.
+    """
     unique_station_ids = list(dict.fromkeys(str(x) for x in edited["Station"].tolist()))
     station_points = {}
     station_meta = {}
@@ -1179,26 +1308,15 @@ def _routing_dataframe(edited: pd.DataFrame, incident_point):
         if not bool(rec.get("active", False)):
             failures.append((sid, "Station is marked inactive"))
             continue
-        # Prefer permanent station coordinates. Only fall back to geocoding
-        # for stations that have not yet been seeded in the crosswalk.
         point = station_point_from_record(rec)
         if point is None:
-            query = str(rec.get("address", "")).strip()
-            if not query:
-                failures.append((sid, "No routing coordinates or geocoding address"))
-                continue
-            try:
-                cached = _cached_geocode(query)
-                point = _point_from_cached(cached)
-            except Exception as exc:
-                failures.append((sid, str(exc)))
-                continue
-
+            failures.append((sid, "No permanent CAD-derived station coordinate"))
+            continue
         station_points[sid] = point
         station_meta[sid] = rec
 
     if not station_points:
-        raise RoutingError("None of the selected unit stations could be resolved for routing.")
+        raise RoutingError("None of the selected unit stations have permanent routing coordinates.")
 
     ordered_ids = list(station_points)
     origin_payload = tuple(
@@ -1215,10 +1333,7 @@ def _routing_dataframe(edited: pd.DataFrame, incident_point):
         else:
             metrics_by_station[sid] = raw
 
-    # Geometry requires one OSRM route request per unique station origin.
-    # Results are cached so repeated scenarios do not repeatedly request the same route.
     geometry_by_station = {}
-    destination_payload = (incident_point.lat, incident_point.lon, incident_point.label)
     for sid in ordered_ids:
         if sid not in metrics_by_station:
             continue
@@ -1237,15 +1352,58 @@ def _routing_dataframe(edited: pd.DataFrame, incident_point):
     routed["Routing Mode"] = "osm"
     routed["Route Distance Miles"] = pd.NA
     routed["Route Time Seconds"] = pd.NA
+    routed["Vehicle Delay Seconds"] = 0.0
+    routed["Driveway Delay Seconds"] = 0.0
+    routed["Effective Route Time Seconds"] = pd.NA
 
     for idx, row in routed.iterrows():
         sid = str(row["Station"])
         metric = metrics_by_station.get(sid)
-        if metric:
-            routed.at[idx, "Route Distance Miles"] = float(metric["distance_miles"])
-            routed.at[idx, "Route Time Seconds"] = float(metric["duration_seconds"])
+        if not metric:
+            continue
+        rec = station_meta[sid]
+        vehicle_delay = float(row.get("Vehicle Delay (sec)", 0) or 0)
+        driveway_delay = float(rec.get("driveway_delay_seconds", 0) or 0)
+        network_seconds = float(metric["duration_seconds"])
+        effective_seconds = network_seconds + vehicle_delay + driveway_delay
+        routed.at[idx, "Route Distance Miles"] = float(metric["distance_miles"])
+        routed.at[idx, "Route Time Seconds"] = network_seconds
+        routed.at[idx, "Vehicle Delay Seconds"] = vehicle_delay
+        routed.at[idx, "Driveway Delay Seconds"] = driveway_delay
+        routed.at[idx, "Effective Route Time Seconds"] = effective_seconds
 
+    # Diagnostics are per unit because vehicle delays can differ for units at
+    # the same station even though the road-network route is shared.
     route_rows = []
+    for _, row in routed.iterrows():
+        sid = str(row["Station"])
+        metric = metrics_by_station.get(sid)
+        if not metric:
+            continue
+        rec = station_meta[sid]
+        network_seconds = float(row["Route Time Seconds"])
+        vehicle_delay = float(row["Vehicle Delay Seconds"])
+        driveway_delay = float(row["Driveway Delay Seconds"])
+        effective_seconds = float(row["Effective Route Time Seconds"])
+        route_rows.append({
+            "Unit": str(row["Unit ID"]),
+            "Vehicle": str(row.get("Vehicle ID", "") or ""),
+            "Station": sid,
+            "Station Name": rec.get("station_name", ""),
+            "Jurisdiction": rec.get("jurisdiction", ""),
+            "Road Distance (mi)": round(float(metric["distance_miles"]), 2),
+            "Network Travel Time": format_duration(network_seconds),
+            "Vehicle Delay": format_duration(vehicle_delay),
+            "Driveway Delay": format_duration(driveway_delay),
+            "Effective Recommendation Time": format_duration(effective_seconds),
+            "Network Time (sec)": network_seconds,
+            "Vehicle Delay (sec)": vehicle_delay,
+            "Driveway Delay (sec)": driveway_delay,
+            "Effective Time (sec)": effective_seconds,
+            "Latitude": station_points[sid].lat,
+            "Longitude": station_points[sid].lon,
+        })
+
     route_map_rows = []
     for color_index, sid in enumerate(sorted(metrics_by_station)):
         metric = metrics_by_station[sid]
@@ -1255,20 +1413,6 @@ def _routing_dataframe(edited: pd.DataFrame, incident_point):
         ].astype(str).tolist()
         point = station_points[sid]
         color = ROUTE_COLORS[color_index % len(ROUTE_COLORS)]
-
-        route_rows.append({
-            "Station": sid,
-            "Station Name": rec.get("station_name", ""),
-            "Jurisdiction": rec.get("jurisdiction", ""),
-            "Units": ", ".join(units_here),
-            "Road Distance (mi)": round(float(metric["distance_miles"]), 2),
-            "Estimated Travel Time": format_duration(float(metric["duration_seconds"])),
-            "Travel Time (sec)": float(metric["duration_seconds"]),
-            "Latitude": point.lat,
-            "Longitude": point.lon,
-            "Route Color": f"rgb({color[0]}, {color[1]}, {color[2]})",
-        })
-
         geometry = geometry_by_station.get(sid)
         if geometry:
             route_map_rows.append({
@@ -1287,8 +1431,7 @@ def _routing_dataframe(edited: pd.DataFrame, incident_point):
 
     route_df = pd.DataFrame(route_rows)
     if not route_df.empty:
-        # Diagnostic routing table only. Do not present ETA order as dispatch order.
-        route_df = route_df.sort_values(["Station"])
+        route_df = route_df.sort_values(["Effective Time (sec)", "Unit"])
 
     return routed, route_df, route_map_rows, failures
 
@@ -1443,7 +1586,12 @@ def _result_table(state, routed_frame: pd.DataFrame | None = None):
             source = by_unit[a.unit_id]
             if not pd.isna(source.get("Route Distance Miles", pd.NA)):
                 row["Road Distance (mi)"] = round(float(source["Route Distance Miles"]), 2)
-                row["Estimated Travel Time"] = format_duration(float(source["Route Time Seconds"]))
+                row["Network Travel Time"] = format_duration(float(source["Route Time Seconds"]))
+                row["Vehicle Delay"] = format_duration(float(source.get("Vehicle Delay Seconds", 0) or 0))
+                row["Driveway Delay"] = format_duration(float(source.get("Driveway Delay Seconds", 0) or 0))
+                effective = source.get("Effective Route Time Seconds", source["Route Time Seconds"])
+                row["Effective Recommendation Time"] = format_duration(float(effective))
+                row["Estimated Travel Time"] = row["Effective Recommendation Time"]
         output.append(row)
     return output
 
@@ -1471,6 +1619,78 @@ def _workspace_header(title: str, subtitle: str):
         """,
         unsafe_allow_html=True,
     )
+
+
+def _navigate_to(page_name: str):
+    """Navigate using the existing sidebar radio without introducing a second router."""
+    st.session_state["cadence_page_v090"] = page_name
+
+
+def _dashboard_search_results(query: str, limit: int = 10) -> list[dict]:
+    """Return a deliberately small cross-application search result set."""
+    q = (query or "").strip().lower()
+    if not q:
+        return []
+
+    results: list[dict] = []
+
+    event_rows = (
+        event_plan_map[["event_type", "description"]]
+        .drop_duplicates()
+        .sort_values(["event_type"])
+    )
+    for _, row in event_rows.iterrows():
+        event_type = str(row["event_type"])
+        description = str(row["description"])
+        if q in event_type.lower() or q in description.lower():
+            results.append({
+                "kind": "Event Type",
+                "name": event_type,
+                "context": description,
+            })
+            if len(results) >= limit:
+                return results
+
+    for plan_name in sorted(response_plan_meta["resp_plan_name"].astype(str).unique()):
+        if q in plan_name.lower():
+            meta = response_plan_meta[
+                response_plan_meta["resp_plan_name"].astype(str) == plan_name
+            ].iloc[0]
+            context = "Ad Hoc response plan" if bool(meta["is_ad_hoc"]) else "Response plan"
+            results.append({
+                "kind": "Plan",
+                "name": plan_name,
+                "context": context,
+            })
+            if len(results) >= limit:
+                return results
+
+    for _, row in catalog[["unit_id", "unit_type", "station_id"]].drop_duplicates().iterrows():
+        unit_id = str(row["unit_id"])
+        unit_type = str(row["unit_type"])
+        station_id = str(row["station_id"])
+        haystack = f"{unit_id} {unit_type} {station_id}".lower()
+        if q in haystack:
+            results.append({
+                "kind": "Unit",
+                "name": unit_id,
+                "context": f"Type {unit_type or '—'} · Station {station_id or '—'}",
+            })
+            if len(results) >= limit:
+                return results
+
+    req_names = sorted(requirement_source["req_name"].astype(str).drop_duplicates())
+    for req_name in req_names:
+        if q in req_name.lower():
+            results.append({
+                "kind": "Requirement",
+                "name": req_name,
+                "context": "DEFINE REQUIREMENT",
+            })
+            if len(results) >= limit:
+                return results
+
+    return results
 
 
 def _render_dispatch_cards(result_rows: list[dict]):
@@ -1513,47 +1733,70 @@ def _render_dispatch_cards(result_rows: list[dict]):
 
 
 if page == "Dashboard":
-    _workspace_header("Dashboard", "Build. Validate. Optimize. Deploy.")
+    _workspace_header(
+        "Dashboard",
+        "Your operational workspace for response planning, validation, and simulation.",
+    )
 
-    active_station_count = int(_effective_stations()["active"].sum())
-    unit_type_count = catalog["unit_type"].replace("", pd.NA).dropna().nunique()
+    effective_stations = _effective_stations()
+    active_stations = effective_stations[effective_stations["active"]].copy()
+    active_station_count = len(active_stations)
+
+    event_type_count = int(event_plan_map["event_type"].nunique())
     response_plan_count = int(response_plan_meta["resp_plan_name"].nunique())
-    capability_count = len(REQUIREMENTS)
-    equipment_count = len(EQUIPMENT_OPTIONS)
+    requirement_count = int(requirement_source["req_name"].astype(str).nunique())
+    ad_hoc_count = int(response_plan_meta["is_ad_hoc"].sum())
+
+    mapped_event_count = int(
+        event_plan_map[
+            event_plan_map["response_plan_id"].astype(str).str.strip().ne("")
+        ]["event_type"].nunique()
+    )
+    alarm_event_count = int(alarm_levels["event_type"].nunique()) if not alarm_levels.empty else 0
+
+    has_lat = active_stations["latitude"].astype(str).str.strip().ne("")
+    has_lon = active_stations["longitude"].astype(str).str.strip().ne("")
+    stored_coordinate_count = int((has_lat & has_lon).sum())
+    review_station_count = int(
+        active_stations.get("coordinate_status", pd.Series(dtype=str))
+        .astype(str)
+        .str.contains("Needs Review", case=False, na=False)
+        .sum()
+    )
 
     st.markdown(
         f"""
         <div class="dashboard-kpis">
           <div class="kpi-card">
-            <div class="kpi-icon blue">▤</div>
+            <div class="kpi-icon blue">E</div>
             <div>
-              <div class="kpi-label">Response Plans</div>
-              <div class="kpi-number">{response_plan_count}</div>
-              <div class="kpi-caption">Imported from CAD</div>
+              <div class="kpi-label">FIRE Event Types</div>
+              <div class="kpi-number">{event_type_count:,}</div>
+              <div class="kpi-caption">{mapped_event_count:,} have response-plan mappings</div>
             </div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-icon cyan">◎</div>
+            <div class="kpi-icon cyan">▤</div>
             <div>
-              <div class="kpi-label">Unit Types</div>
-              <div class="kpi-number">{unit_type_count}</div>
-              <div class="kpi-caption">Configured in catalog</div>
+              <div class="kpi-label">Response Plans</div>
+              <div class="kpi-number">{response_plan_count:,}</div>
+              <div class="kpi-caption">{ad_hoc_count:,} available for Ad Hoc use</div>
             </div>
           </div>
           <div class="kpi-card">
             <div class="kpi-icon navy">✦</div>
             <div>
-              <div class="kpi-label">Capabilities</div>
-              <div class="kpi-number">{capability_count}</div>
-              <div class="kpi-caption">Imported requirements</div>
+              <div class="kpi-label">Requirements</div>
+              <div class="kpi-number">{requirement_count:,}</div>
+              <div class="kpi-caption">{len(requirement_resources):,} equipment / skill links</div>
             </div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-icon charcoal">◇</div>
+            <div class="kpi-icon charcoal">⌂</div>
             <div>
-              <div class="kpi-label">Equipment Items</div>
-              <div class="kpi-number">{equipment_count}</div>
-              <div class="kpi-caption">Modeled equipment codes</div>
+              <div class="kpi-label">Active Stations</div>
+              <div class="kpi-number">{active_station_count:,}</div>
+              <div class="kpi-caption">{stored_coordinate_count:,} currently have stored coordinates</div>
             </div>
           </div>
         </div>
@@ -1561,77 +1804,150 @@ if page == "Dashboard":
         unsafe_allow_html=True,
     )
 
-    plan_rows = (
-        event_plan_map[
-            ["response_plan_id", "event_type", "description"]
-        ]
-        .drop_duplicates()
-        .sort_values(["response_plan_id", "event_type"])
-    )
-    if global_search.strip():
-        q = global_search.strip().lower()
-        plan_rows = plan_rows[
-            plan_rows.astype(str).apply(
-                lambda row: row.str.lower().str.contains(q, regex=False).any(),
-                axis=1,
-            )
-        ]
-
-    table_rows = []
-    for _, row in plan_rows.iterrows():
-        plan_id = html.escape(str(row["response_plan_id"]))
-        event_code = html.escape(str(row["event_type"]))
-        desc = html.escape(str(row["description"]))
-        table_rows.append(
-            "<tr>"
-            f'<td><span class="table-link">{plan_id}</span></td>'
-            f"<td>{event_code}</td>"
-            f"<td>{desc}</td>"
-            '<td><span class="status-active">Active</span></td>'
-            "<td>•••</td>"
-            "</tr>"
+    st.markdown('<div class="dashboard-section-title">Quick actions</div>', unsafe_allow_html=True)
+    action_1, action_2, action_3 = st.columns(3)
+    with action_1:
+        st.button(
+            "Run Scenario",
+            type="primary",
+            use_container_width=True,
+            key="dashboard_run_scenario_v011",
+            on_click=_navigate_to,
+            args=("Scenarios",),
         )
+        st.caption("Build an incident, run the mapped response plan, then add alarms or Ad Hoc plans.")
+    with action_2:
+        st.button(
+            "Browse Response Plans",
+            use_container_width=True,
+            key="dashboard_browse_plans_v011",
+            on_click=_navigate_to,
+            args=("Response Plans",),
+        )
+        st.caption("Review Event Type mappings, imported plan logic, Ad Hoc plans, and alarm configuration.")
+    with action_3:
+        st.button(
+            "Review Units & Resources",
+            use_container_width=True,
+            key="dashboard_review_units_v011",
+            on_click=_navigate_to,
+            args=("Units & Resources",),
+        )
+        st.caption("Review regional units, station availability, and routing origins.")
+
+    if global_search.strip():
+        search_results = _dashboard_search_results(global_search, limit=10)
+        rows = []
+        for result in search_results:
+            rows.append(
+                '<div class="search-result-row">'
+                f'<div class="search-kind">{html.escape(result["kind"])}</div>'
+                f'<div class="search-name">{html.escape(result["name"])}</div>'
+                f'<div class="search-context">{html.escape(result["context"])}</div>'
+                '</div>'
+            )
+        st.markdown(
+            f"""
+            <div class="panel-shell">
+              <div class="panel-heading">
+                <div class="panel-title">Search Results</div>
+                <div class="panel-link">Showing up to 10 matches</div>
+              </div>
+              <div class="search-results">
+                {''.join(rows) if rows else '<div class="health-detail">No matching Event Types, response plans, units, or requirements.</div>'}
+              </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    coordinate_status = (
+        "Ready"
+        if stored_coordinate_count == active_station_count and review_station_count == 0
+        else "Review"
+        if stored_coordinate_count == active_station_count
+        else "In progress"
+    )
+    coordinate_class = "status-ready" if coordinate_status == "Ready" else "status-progress"
 
     st.markdown(
         f"""
-        <div class="panel-shell">
-          <div class="panel-heading">
-            <div class="panel-title">Response Plans</div>
-            <div class="panel-link">Current modeled configuration</div>
+        <div class="dashboard-two-col">
+          <div class="panel-shell" style="margin-bottom:0;">
+            <div class="panel-heading">
+              <div class="panel-title">Configuration Readiness</div>
+              <div class="panel-link">Imported CAD configuration</div>
+            </div>
+            <div class="health-list">
+              <div class="health-row">
+                <div class="health-name">Event Type mappings</div>
+                <div class="health-detail">{mapped_event_count:,} of {event_type_count:,} FIRE Event Types have at least one configured response plan.</div>
+                <div><span class="status-ready">Loaded</span></div>
+              </div>
+              <div class="health-row">
+                <div class="health-name">Response plan library</div>
+                <div class="health-detail">{response_plan_count:,} plans and {len(response_plan_items):,} raw plan rows imported from CAD.</div>
+                <div><span class="status-ready">Loaded</span></div>
+              </div>
+              <div class="health-row">
+                <div class="health-name">Requirement library</div>
+                <div class="health-detail">{requirement_count:,} requirement names with {len(requirement_resources):,} linked equipment / skill records.</div>
+                <div><span class="status-ready">Loaded</span></div>
+              </div>
+              <div class="health-row">
+                <div class="health-name">Regional station coordinates</div>
+                <div class="health-detail">{stored_coordinate_count:,} of {active_station_count:,} active stations have permanent CAD-derived coordinates; {review_station_count:,} station(s) are flagged for coordinate review.</div>
+                <div><span class="{coordinate_class}">{coordinate_status}</span></div>
+              </div>
+            </div>
           </div>
-          <table class="app-table">
-            <thead>
-              <tr>
-                <th>Plan Name</th>
-                <th>Event Type</th>
-                <th>Description</th>
-                <th>Status</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {''.join(table_rows) if table_rows else '<tr><td colspan="5">No matching plans</td></tr>'}
-            </tbody>
-          </table>
+
+          <div class="panel-shell" style="margin-bottom:0;">
+            <div class="panel-heading">
+              <div class="panel-title">Incident Capabilities</div>
+              <div class="panel-link">Current v0.11 model</div>
+            </div>
+            <div class="health-list">
+              <div class="health-row">
+                <div class="health-name">Initial dispatch</div>
+                <div class="health-detail">Event Type + Operational Condition resolves the production response plan.</div>
+                <div><span class="status-ready">Ready</span></div>
+              </div>
+              <div class="health-row">
+                <div class="health-name">Ad Hoc plans</div>
+                <div class="health-detail">{ad_hoc_count:,} imported plans can be applied to an active incident.</div>
+                <div><span class="status-ready">Ready</span></div>
+              </div>
+              <div class="health-row">
+                <div class="health-name">Additional alarms</div>
+                <div class="health-detail">{alarm_event_count:,} Event Types currently have imported alarm-level configuration.</div>
+                <div><span class="status-reference">Configured</span></div>
+              </div>
+            </div>
+          </div>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
+    st.markdown('<div class="dashboard-section-title">Operational conditions</div>', unsafe_allow_html=True)
     st.markdown(
-        f"""
+        """
         <div class="quick-grid">
-          <div class="quick-card">
-            <div class="quick-title">Scenario Simulator</div>
-            <div class="quick-copy">Run an event type against available units, operational conditions, and road-network routing.</div>
+          <div class="condition-card">
+            <div class="condition-number">Condition 1</div>
+            <div class="condition-name">Normal Operations</div>
+            <div class="condition-copy">Uses the Event Type's Condition 1 response-plan mapping.</div>
           </div>
-          <div class="quick-card">
-            <div class="quick-title">Regional Resources</div>
-            <div class="quick-copy">{len(catalog):,} imported unit records across {active_station_count} active routing stations.</div>
+          <div class="condition-card">
+            <div class="condition-number">Condition 2</div>
+            <div class="condition-name">High Call Volume</div>
+            <div class="condition-copy">Uses the Event Type's Condition 2 response-plan mapping.</div>
           </div>
-          <div class="quick-card">
-            <div class="quick-title">Operational Conditions</div>
-            <div class="quick-copy">Condition 1 Normal Operations, Condition 2 High Call Volume, and Condition 3 &gt;50% Unit Utilization.</div>
+          <div class="condition-card">
+            <div class="condition-number">Condition 3</div>
+            <div class="condition-name">&gt;50% Unit Utilization</div>
+            <div class="condition-copy">Uses the Event Type's Condition 3 response-plan mapping.</div>
           </div>
         </div>
         """,
@@ -1784,8 +2100,11 @@ if page == "Units & Resources":
             "default_m_skill": "M Skills",
             "default_equipment": "Equipment",
             "typical_als_equipment": "Typical ALS Equipment",
+            "vehicle_id": "Current Vehicle",
+            "vehicle_delay_seconds": "Vehicle Delay (sec)",
+            "unresolved_attribute_mask": "Unresolved Attribute Bits",
         })[
-            ["Unit ID", "Unit Type", "Beat", "Station", "Capabilities", "M Skills", "Equipment", "Typical ALS Equipment"]
+            ["Unit ID", "Unit Type", "Beat", "Station", "Capabilities", "Current Vehicle", "Vehicle Delay (sec)", "M Skills", "Equipment", "Typical ALS Equipment", "Unresolved Attribute Bits"]
         ]
         st.dataframe(display.head(1000), hide_index=True, use_container_width=True)
 
@@ -1825,23 +2144,31 @@ if page == "Units & Resources":
             "jurisdiction": "Jurisdiction",
             "local_station_number": "Local Station",
             "station_name": "Station Name",
-            "address": "Routing Address",
+            "address": "Reference Address",
+            "latitude": "Latitude",
+            "longitude": "Longitude",
+            "coordinate_status": "Coordinate Status",
+            "driveway_delay_seconds": "Driveway Delay (sec)",
         })[
-            ["Active", "CAD Station ID", "Jurisdiction", "Local Station", "Station Name", "Routing Address"]
+            ["Active", "CAD Station ID", "Jurisdiction", "Local Station", "Station Name", "Latitude", "Longitude", "Coordinate Status", "Driveway Delay (sec)", "Reference Address"]
         ]
 
         edited_stations = st.data_editor(
             station_display,
             hide_index=True,
             use_container_width=True,
-            disabled=["CAD Station ID", "Jurisdiction", "Local Station", "Station Name", "Routing Address"],
+            disabled=["CAD Station ID", "Jurisdiction", "Local Station", "Station Name", "Latitude", "Longitude", "Coordinate Status", "Driveway Delay (sec)", "Reference Address"],
             column_config={
                 "Active": st.column_config.CheckboxColumn("Active", width="small"),
                 "CAD Station ID": st.column_config.TextColumn("Station", width="small"),
                 "Jurisdiction": st.column_config.TextColumn("Jurisdiction", width="medium"),
                 "Local Station": st.column_config.TextColumn("Local", width="small"),
                 "Station Name": st.column_config.TextColumn("Station Name", width="medium"),
-                "Routing Address": st.column_config.TextColumn("Routing Address", width="large"),
+                "Latitude": st.column_config.TextColumn("Latitude", width="small"),
+                "Longitude": st.column_config.TextColumn("Longitude", width="small"),
+                "Coordinate Status": st.column_config.TextColumn("Coordinate Status", width="medium"),
+                "Driveway Delay (sec)": st.column_config.NumberColumn("Driveway Delay", width="small"),
+                "Reference Address": st.column_config.TextColumn("Reference Address", width="large"),
             },
             key="station_editor_v090",
         )
@@ -2128,6 +2455,8 @@ if page == "Scenarios":
                 "Equipment": _equipment_list_from_saved(
                     saved, r.get("default_equipment", "")
                 ),
+                "Vehicle ID": saved.get("Vehicle ID", r.get("vehicle_id", "")),
+                "Vehicle Delay (sec)": saved.get("Vehicle Delay (sec)", int(r.get("vehicle_delay_seconds", 0) or 0)),
                 "M Skills": saved.get("M Skills", int(r["default_m_skill"])),
                 "Test Time (min)": saved.get(
                     "Test Time (min)", saved.get("Test Distance", 5.0)
@@ -2144,7 +2473,7 @@ if page == "Scenarios":
                     scenario_df,
                     hide_index=True,
                     use_container_width=True,
-                    disabled=["Unit ID", "Unit Type", "Typical ALS Equipment"],
+                    disabled=["Unit ID", "Unit Type", "Vehicle ID", "Typical ALS Equipment"],
                     column_config={
                         "Beat": st.column_config.SelectboxColumn(
                             "Beat",
@@ -2165,6 +2494,16 @@ if page == "Scenarios":
                             options=EQUIPMENT_OPTIONS,
                             accept_new_options=True,
                             width="large",
+                        ),
+                        "Vehicle ID": st.column_config.TextColumn(
+                            "Vehicle ID",
+                            help="Current CAD2CAD vehicle relationship from the supplied DEH lineup when available.",
+                        ),
+                        "Vehicle Delay (sec)": st.column_config.NumberColumn(
+                            "Vehicle Delay (sec)",
+                            min_value=0,
+                            step=15,
+                            help="Vehicle-definition delay. Editable because vehicle assignments can change at sign-on.",
                         ),
                         "M Skills": st.column_config.SelectboxColumn(
                             "M Skills",
@@ -2195,6 +2534,8 @@ if page == "Scenarios":
                     "Station": str(row["Station"]),
                     "Attributes": attributes,
                     "Equipment": equipment,
+                    "Vehicle ID": str(row.get("Vehicle ID", "") or ""),
+                    "Vehicle Delay (sec)": int(float(row.get("Vehicle Delay (sec)", 0) or 0)),
                     "M Skills": int(row["M Skills"]),
                     "Test Time (min)": float(row["Test Time (min)"]),
                 }

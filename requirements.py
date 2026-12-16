@@ -5,48 +5,12 @@ from pathlib import Path
 from typing import Optional
 import pandas as pd
 
+from cad_attributes import ZERO_MASK, decode_attribute_mask
+
 DATA_DIR = Path(__file__).resolve().parent / "data"
 DEFINE_FILE = DATA_DIR / "cad_define_requirement.csv"
 RESOURCE_FILE = DATA_DIR / "cad_requirement_resources.csv"
 
-ZERO_MASK = "0x" + "0" * 64
-
-# Attribute bits confirmed from the raw DEFINE REQUIREMENT data and previously
-# validated CADDBM examples. Unknown bits are preserved rather than guessed.
-KNOWN_ATTRIBUTE_BITS: dict[int, str] = {
-    int("0x0000010000000000000000000000000000000000000000000000000000000000", 16): "TRUCK",
-    int("0x0200000000000000000000000000000000000000000000000000000000000000", 16): "RESCUE",
-    int("0x4000000000000000000000000000000000000000000000000000000000000000", 16): "COUNTY",
-    int("0x2000000000000000000000000000000000000000000000000000000000000000", 16): "CITY",
-    int("0x0400000000000000000000000000000000000000000000000000000000000000", 16): "HAZMAT",
-    int("0x0000000200000000000000000000000000000000000000000000000000000000", 16): "BALLISTIC",
-    int("0x0000001000000000000000000000000000000000000000000000000000000000", 16): "CHASE CAR",
-    int("0x0000000800000000000000000000000000000000000000000000000000000000", 16): "EXTRICATION",
-    int("0x0000000400000000000000000000000000000000000000000000000000000000", 16): "COMMAND BC",
-    int("0x0020000000000000000000000000000000000000000000000000000000000000", 16): "FDU",
-    int("0x0010000000000000000000000000000000000000000000000000000000000000", 16): "TRANSPORT",
-    int("0x0000080000000000000000000000000000000000000000000000000000000000", 16): "HEAVY",
-    int("0x0080000000000000000000000000000000000000000000000000000000000000", 16): "BLOODHOUND",
-}
-
-
-def decode_attribute_mask(mask: str) -> tuple[tuple[str, ...], str]:
-    mask = str(mask or "").strip()
-    if not mask or mask == ZERO_MASK:
-        return (), ""
-    try:
-        value = int(mask, 16)
-    except ValueError:
-        return (), mask
-
-    names: list[str] = []
-    remaining = value
-    for bit, name in KNOWN_ATTRIBUTE_BITS.items():
-        if value & bit:
-            names.append(name)
-            remaining &= ~bit
-    unresolved = "" if remaining == 0 else f"0x{remaining:064X}"
-    return tuple(names), unresolved
 
 
 def _int(value, default=0) -> int:

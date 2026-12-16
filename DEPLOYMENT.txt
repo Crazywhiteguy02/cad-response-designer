@@ -1,8 +1,13 @@
-CADence v0.10.0.1 deployment hotfix
+CADence v0.12.0
 
-Upload/copy ALL files and folders in this package to the ROOT of the GitHub
-repository used by Streamlit Cloud. This ZIP intentionally has app.py at the
-archive root (not inside a version-named parent folder).
+Routing-fidelity and CAD attribute release built on the validated v0.11.0 application shell and v0.10 data-driven response-plan engine.
 
-The v0.10 core modules use cad_* filenames so stale v0.9 files left in the
-repository cannot be imported by the v0.10 app.
+Deploy by replacing the repository contents with all files and folders in this package. app.py is at the ZIP root for Streamlit Community Cloud.
+
+Key data changes:
+- Permanent CAD-derived coordinates for all 196 active regional stations.
+- Vehicle-definition and CAD2CAD lineup delays integrated into effective recommendation time.
+- 30-second regional driveway penalty outside Fairfax County / Fairfax City.
+- Shared ext_unitattr decoder for unit capabilities and DEFINE REQUIREMENT criteria.
+
+The deployable lineup data does not include personnel identifiers.

@@ -19,7 +19,7 @@ CENSUS_GEOCODER_URL = "https://geocoding.geo.census.gov/geocoder/locations/oneli
 OSRM_TABLE_URL = "https://router.project-osrm.org/table/v1/driving"
 OSRM_ROUTE_URL = "https://router.project-osrm.org/route/v1/driving"
 
-USER_AGENT = "CADence/0.9.1 (public-safety response-planning simulator)"
+USER_AGENT = "CADence/0.12.0 (public-safety response-planning simulator)"
 
 _METERS_PER_MILE = 1609.344
 _last_nominatim_request = 0.0
@@ -48,6 +48,14 @@ def load_station_crosswalk() -> pd.DataFrame:
     df["cad_station_id"] = df["cad_station_id"].astype(str)
     df["active"] = df["active"].str.upper().eq("TRUE")
     for col in ("latitude", "longitude"):
+        if col not in df.columns:
+            df[col] = ""
+    if "driveway_delay_seconds" not in df.columns:
+        df["driveway_delay_seconds"] = "0"
+    df["driveway_delay_seconds"] = pd.to_numeric(
+        df["driveway_delay_seconds"], errors="coerce"
+    ).fillna(0).astype(int)
+    for col in ("coordinate_status", "coordinate_source", "coordinate_validation_notes", "driveway_delay_source"):
         if col not in df.columns:
             df[col] = ""
     return df
