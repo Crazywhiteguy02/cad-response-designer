@@ -47,7 +47,7 @@ class WidgetShim(types.ModuleType):
             return lambda *args, **kwargs: self.errors.append(args)
         if name in ("markdown", "write", "caption", "subheader", "info", "warning"):
             return lambda *args, **kwargs: self.rendered.extend(str(a) for a in args)
-        if name in ("set_page_config", "dataframe", "divider", "code", "pydeck_chart"):
+        if name in ("set_page_config", "dataframe", "divider", "code", "pydeck_chart", "graphviz_chart"):
             return lambda *args, **kwargs: None
         if name == "data_editor":
             return lambda frame, **kwargs: frame.copy()
